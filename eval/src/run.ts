@@ -20,7 +20,7 @@ import { runTaskSuite, type TaskRunResult } from "./runner.js";
 import { buildReport, renderMarkdown } from "./report.js";
 import { TraceWriter } from "./traces.js";
 import { OracleModel } from "./oracle.js";
-import { TASKS } from "../tasks/tasks.js";
+import { ALL_TASKS } from "../tasks/index.js";
 import { ORACLE_SCRIPTS } from "../tasks/oracles.js";
 
 interface Flags {
@@ -30,6 +30,8 @@ interface Flags {
   provider?: "anthropic" | "openai";
   model?: string;
   baseUrl?: string;
+  persona?: string;
+  tier?: number;
   out: string;
   k: number;
   traces: boolean;
@@ -53,6 +55,8 @@ function parse(argv: string[]): Flags {
     else if (a === "--provider") f.provider = argv[++i] as Flags["provider"];
     else if (a === "--model") f.model = argv[++i];
     else if (a === "--base-url") f.baseUrl = argv[++i];
+    else if (a === "--persona") f.persona = argv[++i];
+    else if (a === "--tier") f.tier = Number(argv[++i]);
     else if (a === "--out") f.out = argv[++i]!;
     else if (a === "--k") f.k = Number(argv[++i]);
     else if (a === "--no-traces") f.traces = false;
@@ -64,8 +68,10 @@ function parse(argv: string[]): Flags {
 async function main(): Promise<number> {
   const f = parse(process.argv.slice(2));
 
-  let tasks = TASKS;
+  let tasks = ALL_TASKS;
   if (f.task) tasks = tasks.filter((t) => t.id === f.task);
+  if (f.persona) tasks = tasks.filter((t) => t.persona === f.persona);
+  if (f.tier !== undefined) tasks = tasks.filter((t) => t.tier === f.tier);
   if (f.oracle) tasks = tasks.filter((t) => ORACLE_SCRIPTS[t.id]);
   if (tasks.length === 0) {
     console.error(f.oracle ? "no oracle-scripted tasks match" : `no task matches '${f.task}'`);

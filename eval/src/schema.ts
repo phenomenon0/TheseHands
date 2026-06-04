@@ -77,12 +77,21 @@ export interface TaskRng {
   pick<T>(arr: readonly T[]): T;
 }
 
+/** Which user persona the task represents (see eval/PROVING-E2E.md). */
+export type Persona = "maya" | "devon" | "priya" | "sam" | "riley";
+
+/** Tier 0 = smoke · 1 = core single-app · 2 = multi-step · 3 = cross-app/hard. */
+export type Tier = 0 | 1 | 2 | 3;
+
 export interface EvalTask {
   id: string;
   instruction: string;
   category: TaskCategory;
   difficulty: Difficulty;
   apps: string[];
+  /** Persona + tier tags (optional) — used to slice the report and the plan. */
+  persona?: Persona;
+  tier?: Tier;
   /**
    * Optional seeded parameter generator. When present, each run derives a
    * deterministic seed from (id, run), generates params, and substitutes
