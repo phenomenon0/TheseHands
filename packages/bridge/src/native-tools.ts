@@ -251,8 +251,30 @@ export const NATIVE_TOOLS: NativeTool[] = [
       // `open -a` is the reliable macOS launch path (resolves display names,
       // launches if needed, foregrounds if already running).
       await execFileAsync("/usr/bin/open", ["-a", name]);
-      await sleep(1200);
-      return { message: `Opened "${name}" (or brought it to the front).` };
+      // CONFIRM it actually came to the front (don't blindly claim success — a
+      // fullscreen app / game can hold focus). Poll the frontmost process.
+      const key = name.toLowerCase().split(" ")[0]!;
+      let front = "";
+      for (let i = 0; i < 8; i++) {
+        await sleep(300);
+        try {
+          const { stdout } = await execFileAsync("/usr/bin/osascript", [
+            "-e",
+            'tell application "System Events" to return name of first application process whose frontmost is true',
+          ]);
+          front = stdout.trim();
+        } catch {
+          /* ignore */
+        }
+        if (front.toLowerCase().includes(key) || name.toLowerCase().includes(front.toLowerCase())) break;
+      }
+      const ok = front.toLowerCase().includes(key);
+      return ok
+        ? { message: `"${name}" is now frontmost and ready.`, data: { frontmost: front } }
+        : {
+            message: `Launched "${name}", but "${front}" is still frontmost — another app (e.g. a fullscreen window/game) is holding focus. It must be closed or dismissed before "${name}" can be driven.`,
+            data: { frontmost: front, blocked: true },
+          };
     },
   },
   {
