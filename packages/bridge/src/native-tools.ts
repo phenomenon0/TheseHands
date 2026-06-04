@@ -109,18 +109,19 @@ export const NATIVE_TOOLS: NativeTool[] = [
       "Dump the accessibility tree of the active window (or a subtree under a given handle). Use this to see what's on screen before acting.",
     parameters: {
       type: "object",
-      properties: { handle: HANDLE_SCHEMA },
+      properties: { handle: HANDLE_SCHEMA, app: { type: "string", description: "Target app name (else the focused window)." } },
       additionalProperties: false,
     },
     async run(adapter, args) {
       const handle = args.handle ? asHandle(args.handle) : undefined;
-      let tree = await adapter.getTree(handle);
+      const app = args.app as string | undefined;
+      let tree = await adapter.getTree(handle, app);
       let compact = renderTreeCompact(tree as unknown as TreeNodeLike);
       // AX can lag right after an app activates — the tree comes back empty for
       // a beat. Retry once before reporting "nothing here".
       if (!handle && compact.startsWith("(no readable")) {
         await sleep(450);
-        tree = await adapter.getTree();
+        tree = await adapter.getTree(undefined, app);
         compact = renderTreeCompact(tree as unknown as TreeNodeLike);
       }
       return { message: `Screen (${summarizeTree(tree as never)})\n${compact}`, data: tree };
@@ -217,10 +218,10 @@ export const NATIVE_TOOLS: NativeTool[] = [
     name: "native_menu",
     description:
       "List the frontmost app's menu commands with their keyboard shortcuts (e.g. 'File > Save As… (⇧⌘S)'). Use this to discover what you can do and the hotkey for it, then native_key the shortcut or native_menu_invoke the command.",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
-    async run(adapter) {
+    parameters: { type: "object", properties: { app: { type: "string", description: "Target app name (else frontmost)." } }, additionalProperties: false },
+    async run(adapter, args) {
       if (!adapter.menuCommands) throw new Error("menu listing not supported on this platform");
-      const cmds = await adapter.menuCommands();
+      const cmds = await adapter.menuCommands(args.app as string | undefined);
       const enabled = cmds.filter((c) => c.enabled !== false);
       const lines = enabled.map((c) => `${c.path}${c.shortcut ? ` (${c.shortcut})` : ""}`).slice(0, 120);
       return { message: `Menu commands (${enabled.length}):\n${lines.join("\n")}`, data: cmds };
@@ -235,6 +236,7 @@ export const NATIVE_TOOLS: NativeTool[] = [
       properties: {
         path: { type: "array", items: { type: "string" }, description: "Title path, e.g. ['File','Save As…']." },
         title: { type: "string", description: "Single command title (used if path is omitted)." },
+        app: { type: "string", description: "Target app name (else frontmost)." },
       },
       additionalProperties: false,
     },
@@ -243,6 +245,7 @@ export const NATIVE_TOOLS: NativeTool[] = [
       const res = await adapter.menuInvoke({
         path: args.path as string[] | undefined,
         title: args.title as string | undefined,
+        app: args.app as string | undefined,
       });
       return { message: `Invoked menu command: ${res.invoked}`, data: res };
     },

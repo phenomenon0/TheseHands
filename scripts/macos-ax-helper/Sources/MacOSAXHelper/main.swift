@@ -197,6 +197,15 @@ func runningApps(matching query: String?) -> [NSRunningApplication] {
     }
 }
 
+/// Resolve which app an op should act on: the explicit `app` target if given
+/// (so the user's other apps can't contaminate the agent), else the frontmost.
+func resolveTargetApp(_ params: [String: Any]) -> NSRunningApplication? {
+    if let app = params["app"] as? String, !app.isEmpty {
+        return runningApps(matching: app).first
+    }
+    return NSWorkspace.shared.frontmostApplication
+}
+
 // MARK: - Locate
 
 func locate(query: [String: Any]) -> HelperResponse {
@@ -379,12 +388,12 @@ func tree(_ params: [String: Any]) -> HelperResponse {
         }
         return .success(treeSubtree(el, pid: pid, indexPath: indices, depth: depth))
     }
-    // No handle → use the frontmost app
-    guard let front = NSWorkspace.shared.frontmostApplication else {
-        return .failure("no frontmost application")
+    // No handle → use the target app (explicit `app`, else frontmost).
+    guard let target = resolveTargetApp(params) else {
+        return .failure("no target application")
     }
-    let root = appElement(for: front.processIdentifier)
-    return .success(treeSubtree(root, pid: front.processIdentifier, indexPath: [], depth: depth))
+    let root = appElement(for: target.processIdentifier)
+    return .success(treeSubtree(root, pid: target.processIdentifier, indexPath: [], depth: depth))
 }
 
 // MARK: - Keys / CGEvent
@@ -637,7 +646,7 @@ func collectMenu(_ menu: AXUIElement, prefix: [String], depth: Int, into: inout 
 }
 
 func menuList(_ params: [String: Any]) -> HelperResponse {
-    guard let front = NSWorkspace.shared.frontmostApplication else { return .failure("no frontmost app") }
+    guard let front = resolveTargetApp(params) else { return .failure("no target app") }
     guard let mb = menuBarElement(for: front.processIdentifier) else { return .failure("no menu bar") }
     let maxDepth = (params["depth"] as? Int) ?? 3
     var items: [JSONValue] = []
@@ -683,7 +692,7 @@ func menuInvoke(_ params: [String: Any]) -> HelperResponse {
     if let arr = params["path"] as? [String] { components = arr }
     else if let one = params["title"] as? String { components = [one] }
     guard !components.isEmpty else { return .failure("menu_invoke: provide path (e.g. [\"File\",\"Save As…\"])") }
-    guard let front = NSWorkspace.shared.frontmostApplication else { return .failure("no frontmost app") }
+    guard let front = resolveTargetApp(params) else { return .failure("no target app") }
     guard let mb = menuBarElement(for: front.processIdentifier) else { return .failure("no menu bar") }
 
     // Submenu items are populated lazily — OPEN the top menu first so its items

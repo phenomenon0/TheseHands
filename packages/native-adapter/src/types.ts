@@ -286,8 +286,9 @@ export interface NativeAdapter {
   /** Type text into an element (or the focused one if handle is null). */
   typeText(handle: NodeHandle | null, text: string): Promise<void>;
 
-  /** Dump the accessibility tree rooted at handle (or the active window). */
-  getTree(handle?: NodeHandle): Promise<TreeNode>;
+  /** Dump the accessibility tree rooted at handle, or the target `app` by name
+   *  (so the user's other frontmost apps don't contaminate it), else the active window. */
+  getTree(handle?: NodeHandle, app?: string): Promise<TreeNode>;
 
   /** Send a key or key combo to the focused widget. */
   key(event: KeyEvent): Promise<void>;
@@ -307,12 +308,12 @@ export interface NativeAdapter {
   /** Optional readiness probe — returns false if the adapter can't work here. */
   isAvailable?(): Promise<boolean>;
 
-  /** List the frontmost app's menu commands with their keyboard shortcuts. */
-  menuCommands?(): Promise<MenuCommand[]>;
+  /** List the target `app`'s (else frontmost) menu commands with shortcuts. */
+  menuCommands?(app?: string): Promise<MenuCommand[]>;
 
-  /** Invoke a menu command by title path (e.g. ["File","Save As…"]) — opens the
-   *  menu, presses the item; the reliable way to run a command without hunting. */
-  menuInvoke?(args: { path?: string[]; title?: string }): Promise<{ invoked: string }>;
+  /** Invoke a menu command by title path (e.g. ["File","Save As…"]) on the target
+   *  `app` (else frontmost) — opens the menu, presses the item. */
+  menuInvoke?(args: { path?: string[]; title?: string; app?: string }): Promise<{ invoked: string }>;
 
   /**
    * Windows-only: dispatch a UIA control pattern directly (Invoke,

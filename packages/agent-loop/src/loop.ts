@@ -109,6 +109,9 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
   const usage = { inputTokens: 0, outputTokens: 0 };
   let modelMs = 0;
   let toolMs = 0;
+  /** The app the agent is working in (set when it opens one) — observations and
+   *  the ping-back snapshot pin to it so other frontmost apps don't contaminate. */
+  let targetApp: string | undefined;
 
   const turns: Turn[] = [];
   let firstUser = `TASK: ${opts.instruction}`;
@@ -151,8 +154,17 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
           const answer = typeof call.args.answer === "string" ? call.args.answer : "";
           return finalize(impossible ? "impossible" : "finished", answer, success && !impossible);
         }
+        // App-targeting: pin observations/actions to the app the agent is working
+        // in, so the user's other frontmost apps can't contaminate it.
+        if (targetApp && TARGETABLE.has(call.name) && !call.args.app) {
+          call.args.app = targetApp;
+        }
         steps++;
-        const rec = await executeCall(adapter, call, steps);
+        const rec = await executeCall(adapter, call, steps, targetApp);
+        // Track which app the agent opened/raised as the target.
+        if (rec.ok && call.name === "native_open_app" && typeof call.args.name === "string") {
+          targetApp = call.args.name;
+        }
         toolMs += rec.durationMs;
         // Effect probe: cross-process change signals (files saved/deleted,
         // clipboard) — appended so the agent learns the action's real effect.
@@ -203,6 +215,7 @@ async function executeCall(
   adapter: NativeAdapter,
   call: ToolCall,
   step: number,
+  targetApp?: string,
 ): Promise<ActionRecord> {
   const tool = NATIVE_TOOLS_BY_NAME.get(call.name);
   if (!tool) {
@@ -216,7 +229,7 @@ async function executeCall(
     // now actionable on screen — so the agent doesn't burn a whole extra LLM
     // round-trip just to re-observe. (Read tools already ARE the observation.)
     if (!OBSERVE_TOOLS.has(call.name)) {
-      const snap = await focusSnapshot(adapter);
+      const snap = await focusSnapshot(adapter, targetApp);
       if (snap) message += snap;
     }
     return { step, tool: call.name, args: call.args, ok: true, message, durationMs: monotonicMs() - t0 };
@@ -239,6 +252,12 @@ function monotonicMs(): number {
 
 /** Tools that ARE observations — no need to ping back a snapshot after them. */
 const OBSERVE_TOOLS = new Set(["native_tree", "native_locate", "native_screen_grab", "native_menu"]);
+
+/** Tools that act on / observe a specific app — auto-pinned to the target app so
+ *  the user's other (frontmost) apps can't contaminate the agent. */
+const TARGETABLE = new Set([
+  "native_tree", "native_locate", "native_menu", "native_menu_invoke", "native_type_into",
+]);
 
 /**
  * Trim context sent to the model: observation tool-results (trees, locate dumps,
@@ -292,14 +311,14 @@ interface TreeLike {
  * Capped so it can't blow context. This is the "ping back" that lets the model
  * see the effect of its action without spending a separate observe step.
  */
-async function focusSnapshot(adapter: NativeAdapter, cap = 24): Promise<string> {
+async function focusSnapshot(adapter: NativeAdapter, app?: string, cap = 24): Promise<string> {
   let tree: TreeLike;
   try {
     // The ping-back must stay cheap — race the tree read against a short timeout
     // so a hung/empty AX query (e.g. an out-of-process Save panel) can't stall
     // the loop. If it loses the race, just skip the snapshot for this step.
     tree = (await Promise.race([
-      adapter.getTree(),
+      adapter.getTree(undefined, app),
       new Promise((_, rej) => setTimeout(() => rej(new Error("snapshot timeout")), 2000)),
     ])) as unknown as TreeLike;
   } catch {

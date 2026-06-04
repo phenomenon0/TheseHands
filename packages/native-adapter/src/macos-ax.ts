@@ -66,6 +66,7 @@ interface HelperCommand {
   depth?: number;
   path?: string[];
   title?: string;
+  app?: string;
 }
 
 function resolveHelper(): string {
@@ -222,8 +223,8 @@ export const macosAxAdapter: NativeAdapter = {
     if (!res.ok) throw new Error(res.error ?? "type failed");
   },
 
-  async getTree(handle) {
-    const res = await runHelper<TreeNode>({ op: "tree", handle });
+  async getTree(handle, app) {
+    const res = await runHelper<TreeNode>({ op: "tree", handle, app });
     if (!res.ok) throw new Error(res.error ?? "tree failed");
     if (!res.data) throw new Error("empty tree response");
     return res.data;
@@ -273,14 +274,14 @@ export const macosAxAdapter: NativeAdapter = {
     if (!res.ok) throw new Error(res.error ?? "click_pixel failed");
   },
 
-  async menuCommands(): Promise<MenuCommand[]> {
-    const res = await runHelper<MenuCommand[]>({ op: "menu" });
+  async menuCommands(app?: string): Promise<MenuCommand[]> {
+    const res = await runHelper<MenuCommand[]>({ op: "menu", app });
     if (!res.ok) throw new Error(res.error ?? "menu failed");
     return res.data ?? [];
   },
 
-  async menuInvoke(args: { path?: string[]; title?: string }): Promise<{ invoked: string }> {
-    const res = await runHelper<{ invoked: string }>({ op: "menu_invoke", path: args.path, title: args.title });
+  async menuInvoke(args: { path?: string[]; title?: string; app?: string }): Promise<{ invoked: string }> {
+    const res = await runHelper<{ invoked: string }>({ op: "menu_invoke", path: args.path, title: args.title, app: args.app });
     if (!res.ok) throw new Error(res.error ?? "menu_invoke failed");
     return res.data ?? { invoked: "" };
   },
