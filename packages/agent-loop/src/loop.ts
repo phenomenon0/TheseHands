@@ -187,7 +187,15 @@ async function executeCall(
   const t0 = monotonicMs();
   try {
     const out = await tool.run(adapter, call.args);
-    return { step, tool: call.name, args: call.args, ok: true, message: out.message, durationMs: monotonicMs() - t0 };
+    let message = out.message;
+    // PING-BACK: after a state-changing action, append a compact view of what's
+    // now actionable on screen — so the agent doesn't burn a whole extra LLM
+    // round-trip just to re-observe. (Read tools already ARE the observation.)
+    if (!OBSERVE_TOOLS.has(call.name)) {
+      const snap = await focusSnapshot(adapter);
+      if (snap) message += snap;
+    }
+    return { step, tool: call.name, args: call.args, ok: true, message, durationMs: monotonicMs() - t0 };
   } catch (err) {
     return {
       step,
@@ -203,4 +211,67 @@ async function executeCall(
 function monotonicMs(): number {
   // performance.now avoids wall-clock jumps; available in Bun/Node.
   return typeof performance !== "undefined" ? performance.now() : 0;
+}
+
+/** Tools that ARE observations — no need to ping back a snapshot after them. */
+const OBSERVE_TOOLS = new Set(["native_tree", "native_locate", "native_screen_grab"]);
+
+/** Roles worth surfacing as "what can I act on now" after a state change. */
+const ACTIONABLE_ROLES = new Set([
+  "AXButton",
+  "AXTextField",
+  "AXTextArea",
+  "AXSecureTextField",
+  "AXMenuItem",
+  "AXMenuBarItem",
+  "AXMenuButton",
+  "AXPopUpButton",
+  "AXCheckBox",
+  "AXRadioButton",
+  "AXComboBox",
+  "AXSheet",
+  "AXDialog",
+  "AXTabGroup",
+]);
+
+interface TreeLike {
+  handle: { id: string; role?: string; name?: string };
+  children?: TreeLike[];
+}
+
+/**
+ * Compact post-action observation: the interactive elements currently on the
+ * focused window (esp. any newly-appeared sheet/dialog — e.g. a Save panel).
+ * Capped so it can't blow context. This is the "ping back" that lets the model
+ * see the effect of its action without spending a separate observe step.
+ */
+async function focusSnapshot(adapter: NativeAdapter, cap = 24): Promise<string> {
+  let tree: TreeLike;
+  try {
+    // The ping-back must stay cheap — race the tree read against a short timeout
+    // so a hung/empty AX query (e.g. an out-of-process Save panel) can't stall
+    // the loop. If it loses the race, just skip the snapshot for this step.
+    tree = (await Promise.race([
+      adapter.getTree(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("snapshot timeout")), 2000)),
+    ])) as unknown as TreeLike;
+  } catch {
+    return "";
+  }
+  const items: string[] = [];
+  const seenSheet = { v: false };
+  const walk = (n: TreeLike): void => {
+    if (items.length >= cap) return;
+    const role = n.handle.role ?? "";
+    if (role === "AXSheet" || role === "AXDialog") seenSheet.v = true;
+    if (ACTIONABLE_ROLES.has(role)) {
+      const name = (n.handle.name ?? "").slice(0, 40);
+      items.push(`${role}${name ? ` "${name}"` : ""} (id=${n.handle.id})`);
+    }
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(tree);
+  if (items.length === 0) return "";
+  const prefix = seenSheet.v ? "\nA dialog/sheet is open. " : "\n";
+  return `${prefix}Now actionable: ${items.join("; ")}`;
 }

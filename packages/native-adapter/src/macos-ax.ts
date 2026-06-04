@@ -31,7 +31,7 @@ import type {
   TreeNode,
 } from "./types";
 
-const HELPER_TIMEOUT_MS = 15_000;
+const HELPER_TIMEOUT_MS = 8_000;
 
 interface HelperResult<T = unknown> {
   ok: boolean;

@@ -30,7 +30,8 @@ STRATEGY
 - To OPEN an app, call native_open_app with its display name (e.g. "System Settings", "TextEdit", "Calculator"). Do NOT rely on Spotlight typing or native_focus_window to launch — focus_window only works on apps that are already running.
 - To enter text into a specific field, prefer native_type_into (give it the field's role like "AXTextArea" for a TextEdit document, or "AXTextField" for an input) — it sets the value reliably without focus guessing. Use plain native_type only when the right element already has focus.
 - For raw keystrokes / shortcuts that aren't text entry (Return, Tab, Cmd+S), use native_key.
-- If an action produced no observable change in the tree, DO NOT repeat it. Switch tactics — try a keyboard shortcut, a different element, or re-read the tree.
+- After each action you get a "Now actionable:" list of the elements currently on screen (and whether a dialog/sheet opened). USE IT — act on those ids directly instead of spending a turn calling native_tree/native_locate again. Only re-observe when that list is missing or insufficient.
+- If an action produced no observable change, DO NOT repeat it. Switch tactics — try a keyboard shortcut, a different element, or re-read the tree.
 - Be precise about the task's exact requirements (exact text, file names, formats). Verification is strict and checks the real end state.
 - Save your work when the task implies a persisted result (Cmd+S).
 
