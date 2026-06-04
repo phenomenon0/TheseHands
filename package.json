@@ -1,0 +1,29 @@
+{
+  "name": "thesehands",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A computer-use agent and a cross-platform native control adapter — the hands that read and drive a desktop (macOS AX, Linux AT-SPI, Windows UIA).",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "cli"
+  ],
+  "scripts": {
+    "hands": "bun run cli/src/index.ts",
+    "bridge": "bun run packages/bridge/src/server.ts",
+    "agent": "bun run --cwd packages/agent dev",
+    "typecheck": "tsc -p packages/native-adapter/tsconfig.json && tsc -p packages/launcher/tsconfig.json && tsc -p packages/bridge/tsconfig.json && tsc -p cli/tsconfig.json && tsc -p packages/agent/tsconfig.json --noEmit",
+    "test": "bun test packages/native-adapter",
+    "build:win-host": "node scripts/build-win-host.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "trustedDependencies": [
+    "@google/genai",
+    "koffi",
+    "protobufjs"
+  ]
+}

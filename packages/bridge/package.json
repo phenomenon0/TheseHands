@@ -1,0 +1,19 @@
+{
+  "name": "@thesehands/bridge",
+  "version": "0.1.0",
+  "description": "HTTP bridge host that exposes the native control adapter over the agent tool-host contract (catalog + dispatch).",
+  "type": "module",
+  "main": "src/server.ts",
+  "types": "src/server.ts",
+  "exports": {
+    ".": "./src/server.ts",
+    "./native-tools": "./src/native-tools.ts"
+  },
+  "scripts": {
+    "start": "bun run src/server.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@thesehands/native-adapter": "workspace:*"
+  }
+}

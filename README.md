@@ -1,0 +1,83 @@
+# TheseHands
+
+**A computer-use agent and the cross-platform native control adapter that gives it hands.**
+
+TheseHands reads the desktop's *accessibility tree* — the same structured UI model
+screen readers use — and drives it: locate an element by name/role, click it, type
+into it, send keys, or click raw pixels. It works against the OS accessibility APIs
+directly (no OCR, no brittle screen-scraping):
+
+| Platform | Backend |
+|----------|---------|
+| macOS    | Accessibility (AX) |
+| Linux    | AT-SPI |
+| Windows  | UI Automation (UIA), via a bundled C# host (`win-host/`) |
+
+On top of the hands sits an optional **agent** (a `pi-agent-core` runtime) that an
+LLM drives through a small HTTP **bridge** — so a model can read the screen and act.
+
+> Extracted from the Control-Deck project. The native adapter, agent runtime, and
+> launcher are lifted as-is; the bridge host and CLI are new, purpose-built glue.
+
+## Layout
+
+```
+packages/
+  native-adapter/   the hands — getNativeAdapter() ⇒ locate/click/type/key/tree/grab
+  bridge/           HTTP host exposing the hands over the agent tool-host contract
+  agent/            the brain — pi-agent-core runtime (HTTP/SSE wire), self-contained
+  launcher/         spawn + health-probe the agent runtime
+cli/                the `thesehands` command
+win-host/           C# UI Automation host (Windows backend for native-adapter)
+docs/native-adapter/ skill + per-app/workflow notes for driving real apps
+```
+
+## Quick start
+
+```bash
+bun install
+
+# read the active window's accessibility tree
+bun run hands tree
+
+# find and click a button
+bun run hands locate --name "Save" --role button
+bun run hands click <id-from-locate>
+
+# type, send keys, screenshot, click a pixel
+bun run hands type "hello world"
+bun run hands key "Ctrl+l"
+bun run hands grab out.png
+bun run hands pixel 400 300
+```
+
+### Driving it with the agent
+
+```bash
+# expose the hands over HTTP for the agent
+bun run bridge            # → http://127.0.0.1:4250
+
+# or start the bridge AND the agent runtime together
+bun run hands agent
+```
+
+The bridge serves:
+- `GET /api/tools/catalog` — the `native_*` tool list (JSON Schema params)
+- `POST /api/tools/bridge` — `{ tool, args, ctx }` ⇒ `{ success, message, data }`
+
+Point the agent's `BRIDGE_URL` at the bridge and it picks up the hands as tools.
+
+## Windows
+
+The Windows backend talks to a small .NET host:
+
+```bash
+bun run build:win-host    # builds win-host/ (requires the .NET SDK)
+```
+
+See `win-host/README.md` and `docs/native-adapter/windows.md`.
+
+## Status
+
+Early extraction. The native adapter and agent carry their original test suites
+(`bun test`). macOS/Linux hands run directly; Windows needs the built host.

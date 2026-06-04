@@ -1,0 +1,223 @@
+/**
+ * Native tool catalog + dispatcher.
+ *
+ * Maps the agent-facing bridge tools (`native_*`) onto the cross-platform
+ * {@link NativeAdapter} methods. Each spec carries a JSON Schema (served at
+ * `/api/tools/catalog`) and a `run` that calls the adapter and returns a
+ * `{ message, data }` pair the bridge wraps into the dispatch response.
+ *
+ * Only the cross-platform core is exposed here (tree/locate/click/type/key/
+ * focus/screen_grab/focus_window/click_pixel). The Windows-only UIA extras
+ * (invoke/watch/baseline/…) are intentionally omitted from the default catalog.
+ */
+
+import type {
+  NativeAdapter,
+  NodeHandle,
+  LocateQuery,
+  ClickPixelArgs,
+  PointerButton,
+} from "@thesehands/native-adapter/types";
+
+export interface NativeToolResult {
+  message: string;
+  data?: unknown;
+}
+
+export interface NativeTool {
+  name: string;
+  description: string;
+  /** JSON Schema for the tool's args (forwarded verbatim to the LLM spec). */
+  parameters: Record<string, unknown>;
+  run(adapter: NativeAdapter, args: Record<string, unknown>): Promise<NativeToolResult>;
+}
+
+const HANDLE_SCHEMA = {
+  type: "object",
+  description: "A NodeHandle returned by native_locate / native_tree.",
+  properties: {
+    id: { type: "string" },
+    role: { type: "string" },
+    name: { type: "string" },
+    path: { type: "string" },
+  },
+  required: ["id"],
+  additionalProperties: true,
+} as const;
+
+function asHandle(v: unknown): NodeHandle {
+  if (!v || typeof v !== "object" || typeof (v as NodeHandle).id !== "string") {
+    throw new Error("expected a NodeHandle object with a string `id`");
+  }
+  return v as NodeHandle;
+}
+
+function summarizeTree(node: { handle: NodeHandle; children: unknown[] }): string {
+  let count = 0;
+  const walk = (n: { children?: unknown[] }) => {
+    count++;
+    for (const c of n.children ?? []) walk(c as { children?: unknown[] });
+  };
+  walk(node);
+  return `Read accessibility tree: ${count} node(s), root = ${node.handle.role ?? "?"} "${node.handle.name ?? ""}".`;
+}
+
+export const NATIVE_TOOLS: NativeTool[] = [
+  {
+    name: "native_tree",
+    description:
+      "Dump the accessibility tree of the active window (or a subtree under a given handle). Use this to see what's on screen before acting.",
+    parameters: {
+      type: "object",
+      properties: { handle: HANDLE_SCHEMA },
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const handle = args.handle ? asHandle(args.handle) : undefined;
+      const tree = await adapter.getTree(handle);
+      return { message: summarizeTree(tree as never), data: tree };
+    },
+  },
+  {
+    name: "native_locate",
+    description:
+      "Find UI elements in the accessibility tree by name/role/app. Returns NodeHandles to click, type into, or focus.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Accessible name (exact or substring)." },
+        role: { type: "string", description: "Role filter, e.g. 'button', 'window'." },
+        app: { type: "string", description: "App/process hint, e.g. 'Firefox'." },
+        limit: { type: "number", description: "Max results." },
+      },
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const handles = await adapter.locate(args as LocateQuery);
+      const list = handles
+        .map((h, i) => `  [${i}] ${h.role ?? "?"} "${h.name ?? ""}" (id=${h.id})`)
+        .join("\n");
+      return {
+        message: `Located ${handles.length} element(s):\n${list}`,
+        data: handles,
+      };
+    },
+  },
+  {
+    name: "native_click",
+    description: "Click an element previously returned by native_locate / native_tree.",
+    parameters: {
+      type: "object",
+      properties: { handle: HANDLE_SCHEMA },
+      required: ["handle"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const result = await adapter.click(asHandle(args.handle));
+      return { message: `Clicked (method: ${result.method}).`, data: result };
+    },
+  },
+  {
+    name: "native_type",
+    description:
+      "Type text into an element (or the focused element if no handle is given).",
+    parameters: {
+      type: "object",
+      properties: {
+        handle: HANDLE_SCHEMA,
+        text: { type: "string", description: "Text to type." },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const handle = args.handle ? asHandle(args.handle) : null;
+      const text = String(args.text ?? "");
+      await adapter.typeText(handle, text);
+      return { message: `Typed ${text.length} character(s).` };
+    },
+  },
+  {
+    name: "native_key",
+    description:
+      "Send a key or key combo to the focused widget. Accepts chars ('a'), keysyms ('Return', 'Tab', 'Escape', 'F10'), or combos ('Ctrl+l', 'Alt+F10').",
+    parameters: {
+      type: "object",
+      properties: { key: { type: "string" } },
+      required: ["key"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const key = String(args.key ?? "");
+      await adapter.key({ key });
+      return { message: `Sent key: ${key}` };
+    },
+  },
+  {
+    name: "native_focus",
+    description: "Move keyboard focus to an element. Returns whether it accepted focus.",
+    parameters: {
+      type: "object",
+      properties: { handle: HANDLE_SCHEMA },
+      required: ["handle"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const ok = await adapter.focus(asHandle(args.handle));
+      return { message: ok ? "Focused." : "Element did not accept focus.", data: { focused: ok } };
+    },
+  },
+  {
+    name: "native_focus_window",
+    description: "Raise + focus a running app by desktop app-id (e.g. 'org.telegram.desktop').",
+    parameters: {
+      type: "object",
+      properties: { appId: { type: "string" } },
+      required: ["appId"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const result = await adapter.focusWindow(String(args.appId ?? ""));
+      return { message: `focus_window dispatched=${result.dispatched}`, data: result };
+    },
+  },
+  {
+    name: "native_screen_grab",
+    description: "Capture the full desktop as a PNG. Returns dimensions + base64 PNG bytes.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    async run(adapter) {
+      const grab = await adapter.screenGrab();
+      return {
+        message: `Captured desktop ${grab.width}x${grab.height} (PNG, ${grab.pngBase64.length} b64 chars).`,
+        data: grab,
+      };
+    },
+  },
+  {
+    name: "native_click_pixel",
+    description: "Click at absolute desktop pixel coordinates.",
+    parameters: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        button: { type: "string", enum: ["left", "right", "middle"] },
+      },
+      required: ["x", "y"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const a: ClickPixelArgs = {
+        x: Number(args.x),
+        y: Number(args.y),
+        button: (args.button as PointerButton | undefined) ?? "left",
+      };
+      await adapter.clickPixel(a);
+      return { message: `Clicked pixel (${a.x}, ${a.y}) with ${a.button}.` };
+    },
+  },
+];
+
+export const NATIVE_TOOLS_BY_NAME: Map<string, NativeTool> = new Map(
+  NATIVE_TOOLS.map((t) => [t.name, t]),
+);

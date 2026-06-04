@@ -1,0 +1,17 @@
+{
+  "name": "thesehands-cli",
+  "version": "0.1.0",
+  "description": "The thesehands CLI — read and drive the desktop, run the bridge, launch the agent.",
+  "type": "module",
+  "bin": {
+    "thesehands": "src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@thesehands/native-adapter": "workspace:*",
+    "@thesehands/bridge": "workspace:*",
+    "@thesehands/launcher": "workspace:*"
+  }
+}
