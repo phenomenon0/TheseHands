@@ -18,6 +18,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
   ClickPixelArgs,
   ClickResult,
@@ -63,11 +64,19 @@ interface HelperCommand {
 }
 
 function resolveHelper(): string {
+  // This module lives at packages/native-adapter/src/macos-ax.ts; the helper is
+  // staged at <repo>/scripts/macos-ax-helper.bin — three levels up from here.
+  // Resolving relative to the module (not cwd) makes the hands work no matter
+  // where the process was launched from.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(here, "..", "..", "..");
+  const envDir =
+    process.env.THESEHANDS_SCRIPTS_DIR ?? process.env.CONTROL_DECK_SCRIPTS_DIR;
   const candidates = [
+    process.env.THESEHANDS_MACOS_HELPER || null,
     process.env.CONTROL_DECK_MACOS_HELPER || null,
-    process.env.CONTROL_DECK_SCRIPTS_DIR
-      ? path.join(process.env.CONTROL_DECK_SCRIPTS_DIR, "macos-ax-helper.bin")
-      : null,
+    envDir ? path.join(envDir, "macos-ax-helper.bin") : null,
+    path.join(repoRoot, "scripts", "macos-ax-helper.bin"),
     path.join(process.cwd(), "scripts", "macos-ax-helper.bin"),
     path.join(process.cwd(), "..", "scripts", "macos-ax-helper.bin"),
     path.join(process.cwd(), "..", "..", "scripts", "macos-ax-helper.bin"),
@@ -75,7 +84,7 @@ function resolveHelper(): string {
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
-  return candidates[0] ?? path.join(process.cwd(), "scripts", "macos-ax-helper.bin");
+  return candidates[0] ?? path.join(repoRoot, "scripts", "macos-ax-helper.bin");
 }
 
 const HELPER = resolveHelper();

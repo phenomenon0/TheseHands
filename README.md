@@ -67,6 +67,25 @@ The bridge serves:
 
 Point the agent's `BRIDGE_URL` at the bridge and it picks up the hands as tools.
 
+## macOS
+
+The macOS backend drives Accessibility (AX) through a small compiled Swift
+helper, `scripts/macos-ax-helper.bin`. A prebuilt **arm64** binary is committed,
+so the hands run out of the box on Apple Silicon — no Xcode needed. To rebuild
+(or build for Intel) from `scripts/macos-ax-helper/`:
+
+```bash
+bun run build:macos-helper   # requires Xcode Command Line Tools (swift)
+```
+
+**Permissions** (System Settings → Privacy & Security), granted to whatever runs
+the process (your terminal, or the app bundle):
+- **Accessibility** — required for `tree` / `locate` / `click` / `type` / `key` / `focus`
+- **Screen Recording** — required for `grab`
+
+`screenGrab` shells to the built-in `/usr/sbin/screencapture`; everything else
+goes through the helper. Override the helper path with `THESEHANDS_MACOS_HELPER`.
+
 ## Windows
 
 The Windows backend talks to a small .NET host:

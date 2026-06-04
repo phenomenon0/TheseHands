@@ -11,6 +11,9 @@ packages/agent/dist/
 win-host/bin/
 win-host/obj/
 
+# macOS AX helper build artifacts (Swift) — the prebuilt .bin IS committed
+scripts/macos-ax-helper/.build/
+
 # logs / runtime
 *.log
 .DS_Store
