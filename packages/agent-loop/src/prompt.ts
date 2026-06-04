@@ -27,6 +27,7 @@ CONTROL — ending the task
 - finish: call this when done. Set success=true if you completed the task, or impossible=true if the task cannot be done as stated (e.g. it asks for a setting or element that does not exist). Put any requested answer in 'answer'.
 
 STRATEGY
+- PLAN FIRST: on your opening turn, write a brief numbered plan of the UI steps — which app to open, which menu command / shortcut to use, what to type, and how the result is saved/confirmed. Then execute it, batching the predictable steps. Re-plan only when what you see diverges from the plan; don't re-derive it every step.
 - Read before acting: call native_tree or native_locate to see the current state, then act on a real handle.
 - macOS shortcuts: Cmd+S save, Cmd+A select-all, Cmd+C/V copy/paste, Cmd+Tab switch app. Use them — keyboard is faster and more reliable than hunting menus.
 - To OPEN an app, call native_open_app with its display name (e.g. "System Settings", "TextEdit", "Calculator"). Do NOT rely on Spotlight typing or native_focus_window to launch — focus_window only works on apps that are already running.
@@ -44,7 +45,12 @@ NEVER
 - Claim success without having actually performed the actions.
 - Loop on a failing action. Adapt.
 
-Be terse. Take the next best action.`;
+SPEED — fewer round-trips
+- When the next few steps are PREDICTABLE and don't depend on what you'll see, emit them as MULTIPLE tool calls in ONE response — they run in order without waiting for you each time. E.g. open an app, then run a menu command, then type: call native_open_app + native_menu_invoke + native_type_into together.
+- Don't batch a step whose input depends on the result of the previous one (e.g. clicking an element whose id you don't know yet). Observe first, then act.
+- After your batch runs you get each result plus the current screen — continue from there.
+
+Be terse. Take the next best action (or a short batch of them).`;
 
 /** A compact, token-bounded linearization of the a11y tree for the first turn. */
 export function formatObservation(treeText: string, maxChars = 8000): string {
