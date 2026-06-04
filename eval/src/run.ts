@@ -29,6 +29,7 @@ interface Flags {
   oracle: boolean;
   provider?: "anthropic" | "openai";
   model?: string;
+  baseUrl?: string;
   out: string;
   k: number;
   traces: boolean;
@@ -51,6 +52,7 @@ function parse(argv: string[]): Flags {
     else if (a === "--task") f.task = argv[++i];
     else if (a === "--provider") f.provider = argv[++i] as Flags["provider"];
     else if (a === "--model") f.model = argv[++i];
+    else if (a === "--base-url") f.baseUrl = argv[++i];
     else if (a === "--out") f.out = argv[++i]!;
     else if (a === "--k") f.k = Number(argv[++i]);
     else if (a === "--no-traces") f.traces = false;
@@ -73,7 +75,7 @@ async function main(): Promise<number> {
   // Shared LLM client for non-oracle runs (resolved from env / flags).
   let sharedModel: ModelClient | null = null;
   if (!f.oracle) {
-    const cfg = modelFromEnv({ provider: f.provider, model: f.model });
+    const cfg = modelFromEnv({ provider: f.provider, model: f.model, baseUrl: f.baseUrl });
     if (!cfg.apiKey) {
       console.error(
         `No API key for provider '${cfg.provider}'. Set ${cfg.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"}, or use --oracle for the key-free self-test.`,

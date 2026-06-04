@@ -26,8 +26,9 @@ CONTROL — ending the task
 
 STRATEGY
 - Read before acting: call native_tree or native_locate to see the current state, then act on a real handle.
-- macOS shortcuts: Cmd+S save, Cmd+A select-all, Cmd+C/V copy/paste, Cmd+Space Spotlight, Cmd+Tab switch app. Use them — keyboard is faster and more reliable than hunting menus.
-- To open an app, raise it with native_focus_window, or use Spotlight: native_key "Cmd+Space", native_type the app name, native_key "Return".
+- macOS shortcuts: Cmd+S save, Cmd+A select-all, Cmd+C/V copy/paste, Cmd+Tab switch app. Use them — keyboard is faster and more reliable than hunting menus.
+- To OPEN an app, call native_open_app with its display name (e.g. "System Settings", "TextEdit", "Calculator"). Do NOT rely on Spotlight typing or native_focus_window to launch — focus_window only works on apps that are already running.
+- Once an app is open, click into a text field (native_click on the located element) BEFORE typing — typing goes to the focused element, and a freshly opened document may not hold focus until clicked.
 - If an action produced no observable change in the tree, DO NOT repeat it. Switch tactics — try a keyboard shortcut, a different element, or re-read the tree.
 - Be precise about the task's exact requirements (exact text, file names, formats). Verification is strict and checks the real end state.
 - Save your work when the task implies a persisted result (Cmd+S).

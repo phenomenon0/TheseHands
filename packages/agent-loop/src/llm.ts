@@ -73,7 +73,8 @@ export function modelFromEnv(override?: Partial<ModelConfig>): ModelConfig {
     provider,
     model,
     apiKey: override?.apiKey ?? (provider === "anthropic" ? anthropic : openai),
-    baseUrl: override?.baseUrl,
+    // OpenAI-compatible endpoints (DeepSeek, Ollama, vLLM, LM Studio, …).
+    baseUrl: override?.baseUrl ?? process.env.OPENAI_BASE_URL ?? process.env.THESEHANDS_BASE_URL,
     maxTokens: override?.maxTokens ?? 2048,
     temperature: override?.temperature ?? 0,
   };

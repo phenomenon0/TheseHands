@@ -11,6 +11,9 @@
  * (invoke/watch/baseline/…) are intentionally omitted from the default catalog.
  */
 
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import type {
   NativeAdapter,
   NodeHandle,
@@ -18,6 +21,9 @@ import type {
   ClickPixelArgs,
   PointerButton,
 } from "@thesehands/native-adapter/types";
+
+const execFileAsync = promisify(execFile);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface NativeToolResult {
   message: string;
@@ -168,8 +174,28 @@ export const NATIVE_TOOLS: NativeTool[] = [
     },
   },
   {
+    name: "native_open_app",
+    description:
+      "Launch (or focus, if already running) a macOS app by its display name, e.g. 'System Settings', 'TextEdit', 'Calculator', 'Safari'. Use this to OPEN an app — native_focus_window only works on already-running apps. Waits briefly for the app to come to the front.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "App display name, e.g. 'System Settings'." } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    async run(_adapter, args) {
+      const name = String(args.name ?? "").trim();
+      if (!name) throw new Error("native_open_app: missing app name");
+      // `open -a` is the reliable macOS launch path (resolves display names,
+      // launches if needed, foregrounds if already running).
+      await execFileAsync("/usr/bin/open", ["-a", name]);
+      await sleep(1200);
+      return { message: `Opened "${name}" (or brought it to the front).` };
+    },
+  },
+  {
     name: "native_focus_window",
-    description: "Raise + focus a running app by desktop app-id (e.g. 'org.telegram.desktop').",
+    description: "Raise + focus an ALREADY-RUNNING app by desktop app-id (e.g. 'org.telegram.desktop'). To launch an app, use native_open_app instead.",
     parameters: {
       type: "object",
       properties: { appId: { type: "string" } },
