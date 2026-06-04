@@ -22,6 +22,9 @@ scripts/macos-ax-helper/.build/
 screen.png
 *.local.png
 
+# eval run artifacts
+eval/reports/
+
 # env
 .env
 .env.local

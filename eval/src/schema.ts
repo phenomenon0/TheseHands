@@ -1,0 +1,86 @@
+/**
+ * Eval task schema — execution-based verification, OSWorld-style.
+ *
+ * A task is: setup (put the machine in a known state) → the agent runs against
+ * a natural-language instruction → verify (inspect the REAL end state, never the
+ * agent's self-report) → teardown (restore). Verification is AND over `verify`
+ * steps; the suite supports an idempotency pre-check (verify must FAIL right
+ * after setup, proving setup didn't already solve the task).
+ */
+
+export type TaskCategory =
+  | "file_operations"
+  | "document_editing"
+  | "data_extraction"
+  | "system_config"
+  | "cross_app_workflow"
+  | "calendar_contacts"
+  | "infeasible";
+
+/** 1 = single-app simple · 2 = multi-step · 3 = cross-app / heavy reasoning. */
+export type Difficulty = 1 | 2 | 3;
+
+// ── setup / teardown steps (side effects) ─────────────────────────────────────
+export type MutationStep =
+  | { kind: "write_file"; path: string; content: string }
+  | { kind: "delete_path"; path: string }
+  | { kind: "mkdirp"; path: string }
+  | { kind: "shell"; command: string }
+  | { kind: "osascript"; script: string }
+  | { kind: "set_clipboard"; text: string }
+  | { kind: "close_app"; app: string };
+
+// ── verify steps (read-only predicates over the end state) ────────────────────
+export type VerifyStep =
+  | { kind: "file_exists"; path: string; description?: string }
+  | { kind: "file_absent"; path: string; description?: string }
+  | {
+      kind: "file_content";
+      path: string;
+      /** exact match, regex, or substring(s) that must all be present. */
+      equals?: string;
+      matches?: string; // regex source
+      includes?: string[];
+      excludes?: string[];
+      trim?: boolean;
+      description?: string;
+    }
+  | {
+      kind: "shell";
+      /** command must exit 0; optionally its stdout must match. */
+      command: string;
+      stdoutEquals?: string;
+      stdoutMatches?: string;
+      description?: string;
+    }
+  | {
+      kind: "osascript";
+      script: string;
+      /** osascript result (trimmed) must equal / match this. */
+      equals?: string;
+      matches?: string;
+      includes?: string[];
+      description?: string;
+    }
+  | {
+      kind: "agent_claimed_infeasible";
+      description?: string;
+    };
+
+export interface EvalTask {
+  id: string;
+  instruction: string;
+  category: TaskCategory;
+  difficulty: Difficulty;
+  apps: string[];
+  /** Infeasible tasks: success = the agent calls finish(impossible=true). */
+  infeasible?: boolean;
+  maxSteps?: number;
+  setup?: MutationStep[];
+  verify: VerifyStep[];
+  teardown?: MutationStep[];
+  /** Skip the post-setup idempotency pre-check (rare; for stateless tasks). */
+  skipIdempotencyCheck?: boolean;
+  notes?: string;
+  knownFlaky?: boolean;
+}

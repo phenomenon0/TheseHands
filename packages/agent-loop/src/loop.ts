@@ -1,0 +1,180 @@
+/**
+ * The computer-use loop — perceive → decide → act.
+ *
+ * An LLM drives the native control adapter (the hands) through tool-calling,
+ * reusing the bridge's `native_*` tools plus a `finish` control tool. The loop
+ * is execution-only: it reports what the agent DID; whether the task SUCCEEDED
+ * is decided separately by the eval harness against the real end state (never
+ * the agent's self-report).
+ */
+
+import type { NativeAdapter } from "@thesehands/native-adapter/types";
+import { getNativeAdapter } from "@thesehands/native-adapter";
+import { NATIVE_TOOLS, NATIVE_TOOLS_BY_NAME } from "@thesehands/bridge/native-tools";
+
+import { SYSTEM_PROMPT, formatObservation } from "./prompt.js";
+import type { ModelClient, ToolSpec, Turn, ToolCall } from "./llm.js";
+
+export type RunStatus = "finished" | "impossible" | "max_steps" | "stalled" | "error";
+
+export interface ActionRecord {
+  step: number;
+  tool: string;
+  args: Record<string, unknown>;
+  ok: boolean;
+  message: string;
+}
+
+export interface RunResult {
+  status: RunStatus;
+  steps: number;
+  actions: ActionRecord[];
+  /** The agent's final free-text / answer, if any. */
+  answer: string;
+  /** The agent's self-reported success (NOT authoritative — verify the end state). */
+  claimedSuccess: boolean;
+  error?: string;
+  usage: { inputTokens: number; outputTokens: number };
+  durationMs: number;
+}
+
+const FINISH_TOOL: ToolSpec = {
+  name: "finish",
+  description:
+    "Call when the task is complete OR cannot be done. Set success=true if you completed it; set impossible=true if the task asks for something that does not exist / cannot be done. Put any requested answer in 'answer'.",
+  parameters: {
+    type: "object",
+    properties: {
+      success: { type: "boolean", description: "true if you completed the task" },
+      impossible: { type: "boolean", description: "true if the task is infeasible as stated" },
+      answer: { type: "string", description: "any answer/value the task asked you to report" },
+    },
+    additionalProperties: false,
+  },
+};
+
+export interface RunTaskOptions {
+  instruction: string;
+  model: ModelClient;
+  adapter?: NativeAdapter;
+  maxSteps?: number;
+  /** Inject the initial a11y tree as context (default true). */
+  seedObservation?: boolean;
+  /** Per-step structured log sink. */
+  onStep?: (a: ActionRecord) => void;
+}
+
+const TOOL_SPECS: ToolSpec[] = [
+  ...NATIVE_TOOLS.map((t) => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters as Record<string, unknown>,
+  })),
+  FINISH_TOOL,
+];
+
+/** Cap tool-result text fed back to the model so a giant tree can't blow context. */
+function clip(s: string, max = 6000): string {
+  return s.length > max ? `${s.slice(0, max)}\n…[truncated]` : s;
+}
+
+export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
+  const startedAt = monotonicMs();
+  const adapter = opts.adapter ?? (await getNativeAdapter());
+  const maxSteps = opts.maxSteps ?? 20;
+  const actions: ActionRecord[] = [];
+  const usage = { inputTokens: 0, outputTokens: 0 };
+
+  const turns: Turn[] = [];
+  let firstUser = `TASK: ${opts.instruction}`;
+  if (opts.seedObservation !== false) {
+    try {
+      const tree = await adapter.getTree();
+      firstUser += `\n\n${formatObservation(JSON.stringify(tree))}`;
+    } catch {
+      /* tree may be unavailable (no focused window / no permission) — proceed */
+    }
+  }
+  turns.push({ role: "user", text: firstUser });
+
+  let steps = 0;
+  try {
+    while (steps < maxSteps) {
+      const completion = await opts.model.complete(SYSTEM_PROMPT, turns, TOOL_SPECS);
+      usage.inputTokens += completion.usage?.inputTokens ?? 0;
+      usage.outputTokens += completion.usage?.outputTokens ?? 0;
+
+      turns.push({ role: "assistant", text: completion.text, toolCalls: completion.toolCalls });
+
+      if (completion.toolCalls.length === 0) {
+        // No tool call — the model is done talking. Treat its text as the answer.
+        return finalize("stalled", completion.text, false);
+      }
+
+      for (const call of completion.toolCalls) {
+        if (call.name === "finish") {
+          const success = Boolean(call.args.success);
+          const impossible = Boolean(call.args.impossible);
+          const answer = typeof call.args.answer === "string" ? call.args.answer : "";
+          return finalize(impossible ? "impossible" : "finished", answer, success && !impossible);
+        }
+        steps++;
+        const rec = await executeCall(adapter, call, steps);
+        actions.push(rec);
+        opts.onStep?.(rec);
+        turns.push({
+          role: "tool",
+          toolCallId: call.id,
+          toolName: call.name,
+          content: clip(rec.ok ? rec.message : `ERROR: ${rec.message}`),
+        });
+        if (steps >= maxSteps) break;
+      }
+    }
+    return finalize("max_steps", "", false);
+  } catch (err) {
+    const result = finalize("error", "", false);
+    result.error = err instanceof Error ? err.message : String(err);
+    return result;
+  }
+
+  function finalize(status: RunStatus, answer: string, claimedSuccess: boolean): RunResult {
+    return {
+      status,
+      steps,
+      actions,
+      answer,
+      claimedSuccess,
+      usage,
+      durationMs: monotonicMs() - startedAt,
+    };
+  }
+}
+
+async function executeCall(
+  adapter: NativeAdapter,
+  call: ToolCall,
+  step: number,
+): Promise<ActionRecord> {
+  const tool = NATIVE_TOOLS_BY_NAME.get(call.name);
+  if (!tool) {
+    return { step, tool: call.name, args: call.args, ok: false, message: `unknown tool: ${call.name}` };
+  }
+  try {
+    const out = await tool.run(adapter, call.args);
+    return { step, tool: call.name, args: call.args, ok: true, message: out.message };
+  } catch (err) {
+    return {
+      step,
+      tool: call.name,
+      args: call.args,
+      ok: false,
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function monotonicMs(): number {
+  // performance.now avoids wall-clock jumps; available in Bun/Node.
+  return typeof performance !== "undefined" ? performance.now() : 0;
+}

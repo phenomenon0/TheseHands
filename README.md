@@ -25,11 +25,26 @@ LLM drives through a small HTTP **bridge** — so a model can read the screen an
 packages/
   native-adapter/   the hands — getNativeAdapter() ⇒ locate/click/type/key/tree/grab
   bridge/           HTTP host exposing the hands over the agent tool-host contract
-  agent/            the brain — pi-agent-core runtime (HTTP/SSE wire), self-contained
+  agent-loop/       the brain — an LLM drives the hands via tool-calling (perceive→act)
+  agent/            full pi-agent-core runtime (HTTP/SSE wire), self-contained
   launcher/         spawn + health-probe the agent runtime
 cli/                the `thesehands` command
+eval/               execution-based, multi-run eval harness (OSWorld-style)
 win-host/           C# UI Automation host (Windows backend for native-adapter)
 docs/native-adapter/ skill + per-app/workflow notes for driving real apps
+```
+
+## The brain (agent-loop)
+
+`packages/agent-loop` is the perceive → decide → act loop: an LLM sees the
+accessibility tree and calls the `native_*` tools to drive the desktop, looping
+until done. It's not a script — it adapts to what's on screen. Pluggable model
+(Anthropic / OpenAI / OpenAI-compatible local), reusing the bridge's tool specs.
+
+```bash
+ANTHROPIC_API_KEY=sk-...  # or OPENAI_API_KEY
+bun run eval --runs 5     # measure it (see eval/README.md)
+bun run eval --oracle     # key-free harness self-test
 ```
 
 ## Quick start

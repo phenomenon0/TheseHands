@@ -21,6 +21,14 @@
         "@thesehands/native-adapter": "workspace:*",
       },
     },
+    "eval": {
+      "name": "@thesehands/eval",
+      "version": "0.1.0",
+      "dependencies": {
+        "@thesehands/agent-loop": "workspace:*",
+        "@thesehands/native-adapter": "workspace:*",
+      },
+    },
     "packages/agent": {
       "name": "@thesehands/agent",
       "version": "0.1.0",
@@ -35,6 +43,14 @@
         "@types/node": "^25.0.2",
         "tsx": "^4.21.0",
         "typescript": "^5.9.3",
+      },
+    },
+    "packages/agent-loop": {
+      "name": "@thesehands/agent-loop",
+      "version": "0.1.0",
+      "dependencies": {
+        "@thesehands/bridge": "workspace:*",
+        "@thesehands/native-adapter": "workspace:*",
       },
     },
     "packages/bridge": {
@@ -226,7 +242,11 @@
 
     "@thesehands/agent": ["@thesehands/agent@workspace:packages/agent"],
 
+    "@thesehands/agent-loop": ["@thesehands/agent-loop@workspace:packages/agent-loop"],
+
     "@thesehands/bridge": ["@thesehands/bridge@workspace:packages/bridge"],
+
+    "@thesehands/eval": ["@thesehands/eval@workspace:eval"],
 
     "@thesehands/launcher": ["@thesehands/launcher@workspace:packages/launcher"],
 

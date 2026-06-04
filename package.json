@@ -6,14 +6,16 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "cli"
+    "cli",
+    "eval"
   ],
   "scripts": {
     "hands": "bun run cli/src/index.ts",
     "bridge": "bun run packages/bridge/src/server.ts",
     "agent": "bun run --cwd packages/agent dev",
-    "typecheck": "tsc -p packages/native-adapter/tsconfig.json && tsc -p packages/launcher/tsconfig.json && tsc -p packages/bridge/tsconfig.json && tsc -p cli/tsconfig.json && tsc -p packages/agent/tsconfig.json --noEmit",
-    "test": "bun test packages/native-adapter",
+    "eval": "bun run eval/src/run.ts",
+    "typecheck": "tsc -p packages/native-adapter/tsconfig.json && tsc -p packages/launcher/tsconfig.json && tsc -p packages/bridge/tsconfig.json && tsc -p packages/agent-loop/tsconfig.json && tsc -p cli/tsconfig.json && tsc -p eval/tsconfig.json && tsc -p packages/agent/tsconfig.json --noEmit",
+    "test": "bun test packages/native-adapter eval",
     "build:macos-helper": "bash scripts/build-macos-helper.sh",
     "build:win-host": "node scripts/build-win-host.cjs"
   },

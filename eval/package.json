@@ -1,0 +1,15 @@
+{
+  "name": "@thesehands/eval",
+  "version": "0.1.0",
+  "description": "Execution-based, multi-run eval harness for the computer-use loop (OSWorld-style verification + pass@k/pass^k scoring).",
+  "type": "module",
+  "scripts": {
+    "eval": "bun run src/run.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@thesehands/native-adapter": "workspace:*",
+    "@thesehands/agent-loop": "workspace:*"
+  }
+}
