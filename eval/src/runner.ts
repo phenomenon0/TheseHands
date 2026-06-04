@@ -16,6 +16,10 @@ import type { EvalTask } from "./schema.js";
 import { runMutations, verifyAll, type CheckResult } from "./steps.js";
 import { buildTrajectory, type Trajectory } from "./traces.js";
 import { makeRng, seedFor, instantiate, type Params } from "./params.js";
+import { makeEffectProbe } from "./effects.js";
+
+/** All tasks operate under this dir — watched for instant change feedback. */
+const EVAL_ROOT = "~/Desktop/thesehands-eval";
 
 export interface RunRecord {
   run: number;
@@ -93,6 +97,7 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
 
     log(`  run ${i}: agent`);
     const model = resolveModel();
+    const effects = makeEffectProbe(EVAL_ROOT);
     let result: RunResult;
     let record: RunRecord;
     try {
@@ -101,7 +106,9 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
         model,
         adapter,
         maxSteps: t.maxSteps ?? 20,
+        effectProbe: effects.probe,
       });
+      effects.close();
       await sleep(settleMs);
       // Flush phase (OSWorld postconfig): force-save etc. so verify reads
       // committed state, not stale in-memory edits.
@@ -129,6 +136,7 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
       const scoreStr = pass ? "PASS" : `${(score * 100).toFixed(0)}%`;
       log(`  run ${i}: ${scoreStr} (agent ${result.status}, ${result.steps} steps)`);
     } catch (err) {
+      effects.close();
       result = errorResult(err);
       record = {
         run: i,

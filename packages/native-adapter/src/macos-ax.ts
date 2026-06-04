@@ -25,6 +25,7 @@ import type {
   FocusWindowResult,
   KeyEvent,
   LocateQuery,
+  MenuCommand,
   NativeAdapter,
   NodeHandle,
   ScreenGrabResult,
@@ -48,7 +49,9 @@ type HelperOp =
   | "key"
   | "focus"
   | "focus_window"
-  | "click_pixel";
+  | "click_pixel"
+  | "menu"
+  | "menu_invoke";
 
 interface HelperCommand {
   op: HelperOp;
@@ -61,6 +64,8 @@ interface HelperCommand {
   y?: number;
   button?: "left" | "right" | "middle";
   depth?: number;
+  path?: string[];
+  title?: string;
 }
 
 function resolveHelper(): string {
@@ -266,5 +271,17 @@ export const macosAxAdapter: NativeAdapter = {
       button: args.button ?? "left",
     });
     if (!res.ok) throw new Error(res.error ?? "click_pixel failed");
+  },
+
+  async menuCommands(): Promise<MenuCommand[]> {
+    const res = await runHelper<MenuCommand[]>({ op: "menu" });
+    if (!res.ok) throw new Error(res.error ?? "menu failed");
+    return res.data ?? [];
+  },
+
+  async menuInvoke(args: { path?: string[]; title?: string }): Promise<{ invoked: string }> {
+    const res = await runHelper<{ invoked: string }>({ op: "menu_invoke", path: args.path, title: args.title });
+    if (!res.ok) throw new Error(res.error ?? "menu_invoke failed");
+    return res.data ?? { invoked: "" };
   },
 };

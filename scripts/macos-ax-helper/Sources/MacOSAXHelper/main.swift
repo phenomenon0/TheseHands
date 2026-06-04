@@ -587,11 +587,150 @@ func focusWindow(_ params: [String: Any]) -> HelperResponse {
 
 // MARK: - Dispatch
 
+// MARK: - Menus / commands
+
+func axInt(_ element: AXUIElement, _ attr: String) -> Int? {
+    var value: AnyObject?
+    guard AXUIElementCopyAttributeValue(element, attr as CFString, &value) == .success else { return nil }
+    return (value as? NSNumber)?.intValue
+}
+
+/// Format a menu item's keyboard shortcut, e.g. "⇧⌘S".
+func shortcutString(_ item: AXUIElement) -> String? {
+    guard let ch = axString(item, "AXMenuItemCmdChar"), !ch.isEmpty else { return nil }
+    let mods = axInt(item, "AXMenuItemCmdModifiers") ?? 0
+    var s = ""
+    if (mods & 4) != 0 { s += "⌃" }
+    if (mods & 2) != 0 { s += "⌥" }
+    if (mods & 1) != 0 { s += "⇧" }
+    if (mods & 8) == 0 { s += "⌘" }   // bit 3 (=8) means "no Command key"
+    return s + ch.uppercased()
+}
+
+func menuBarElement(for pid: pid_t) -> AXUIElement? {
+    let app = appElement(for: pid)
+    var v: AnyObject?
+    guard AXUIElementCopyAttributeValue(app, "AXMenuBar" as CFString, &v) == .success,
+          let mb = v, CFGetTypeID(mb as CFTypeRef) == AXUIElementGetTypeID() else { return nil }
+    return (mb as! AXUIElement)
+}
+
+func collectMenu(_ menu: AXUIElement, prefix: [String], depth: Int, into: inout [JSONValue]) {
+    if depth <= 0 || into.count >= 400 { return }
+    for item in axChildren(menu) {
+        let title = axString(item, kAXTitleAttribute) ?? ""
+        let kids = axChildren(item)
+        if title.isEmpty {
+            for sub in kids { collectMenu(sub, prefix: prefix, depth: depth - 1, into: &into) }
+            continue
+        }
+        let path = prefix + [title]
+        var obj: [String: JSONValue] = [
+            "path": .string(path.joined(separator: " > ")),
+            "title": .string(title),
+        ]
+        if let sc = shortcutString(item) { obj["shortcut"] = .string(sc) }
+        if let en = axBool(item, kAXEnabledAttribute) { obj["enabled"] = .bool(en) }
+        into.append(.object(obj))
+        for sub in kids { collectMenu(sub, prefix: path, depth: depth - 1, into: &into) }
+    }
+}
+
+func menuList(_ params: [String: Any]) -> HelperResponse {
+    guard let front = NSWorkspace.shared.frontmostApplication else { return .failure("no frontmost app") }
+    guard let mb = menuBarElement(for: front.processIdentifier) else { return .failure("no menu bar") }
+    let maxDepth = (params["depth"] as? Int) ?? 3
+    var items: [JSONValue] = []
+    for barItem in axChildren(mb) {
+        let barTitle = axString(barItem, kAXTitleAttribute) ?? ""
+        if barTitle.isEmpty { continue }
+        for menu in axChildren(barItem) {
+            collectMenu(menu, prefix: [barTitle], depth: maxDepth, into: &items)
+        }
+    }
+    return .success(.array(items))
+}
+
+func findMenuItem(in menu: AXUIElement, remaining: [String], depth: Int) -> AXUIElement? {
+    if remaining.isEmpty || depth <= 0 { return nil }
+    let want = remaining[0].lowercased()
+    for item in axChildren(menu) {
+        let title = (axString(item, kAXTitleAttribute) ?? "").lowercased()
+        let kids = axChildren(item)
+        if !title.isEmpty, title == want || title.hasPrefix(want) {
+            if remaining.count == 1 { return item }
+            for sub in kids {
+                if let f = findMenuItem(in: sub, remaining: Array(remaining.dropFirst()), depth: depth - 1) { return f }
+            }
+        }
+        if remaining.count == 1 {
+            for sub in kids {
+                if let f = findMenuItem(in: sub, remaining: remaining, depth: depth - 1) { return f }
+            }
+        }
+    }
+    return nil
+}
+
+func pressEscape() {
+    let src = CGEventSource(stateID: .hidSystemState)
+    if let d = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: true) { d.post(tap: .cghidEventTap) }
+    if let u = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: false) { u.post(tap: .cghidEventTap) }
+}
+
+func menuInvoke(_ params: [String: Any]) -> HelperResponse {
+    var components: [String] = []
+    if let arr = params["path"] as? [String] { components = arr }
+    else if let one = params["title"] as? String { components = [one] }
+    guard !components.isEmpty else { return .failure("menu_invoke: provide path (e.g. [\"File\",\"Save As…\"])") }
+    guard let front = NSWorkspace.shared.frontmostApplication else { return .failure("no frontmost app") }
+    guard let mb = menuBarElement(for: front.processIdentifier) else { return .failure("no menu bar") }
+
+    // Submenu items are populated lazily — OPEN the top menu first so its items
+    // exist, then find + invoke the target. AXPress on the chosen item closes the
+    // menu automatically; on a miss we send Escape to close it.
+    let head = components.first!.lowercased()
+    var barItemEl: AXUIElement?
+    for barItem in axChildren(mb) {
+        let t = (axString(barItem, kAXTitleAttribute) ?? "").lowercased()
+        if t == head || t.hasPrefix(head) { barItemEl = barItem; break }
+    }
+    guard let barItem = barItemEl else { return .failure("no top menu named \(components.first!)") }
+
+    if components.count == 1 {
+        // A bare top-menu name → just open it.
+        _ = AXUIElementPerformAction(barItem, kAXPressAction as CFString)
+        return .success(.object(["invoked": .string(components[0])]))
+    }
+
+    _ = AXUIElementPerformAction(barItem, kAXPressAction as CFString)  // open to populate
+    usleep(150_000)
+
+    var target: AXUIElement?
+    for menu in axChildren(barItem) {
+        target = findMenuItem(in: menu, remaining: Array(components.dropFirst()), depth: 6)
+        if target != nil { break }
+    }
+    guard let item = target else {
+        pressEscape()
+        return .failure("not found under \(components.first!): \(components.dropFirst().joined(separator: " > "))")
+    }
+    if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success {
+        return .success(.object(["invoked": .string(components.joined(separator: " > "))]))
+    }
+    pressEscape()
+    return .failure("menu item found but AXPress failed")
+}
+
 func dispatch(_ request: [String: Any]) -> HelperResponse {
     guard let op = request["op"] as? String else {
         return .failure("missing op")
     }
     switch op {
+    case "menu":
+        return menuList(request)
+    case "menu_invoke":
+        return menuInvoke(request)
     case "available":
         let trusted = AXIsProcessTrusted()
         return .success(.object(["trusted": .bool(trusted)]))

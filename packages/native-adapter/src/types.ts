@@ -68,6 +68,15 @@ export interface FocusWindowResult {
 
 export type PointerButton = "left" | "right" | "middle";
 
+export interface MenuCommand {
+  /** Full path, e.g. "File > Save As…". */
+  path: string;
+  title: string;
+  /** Keyboard shortcut glyphs, e.g. "⇧⌘S". */
+  shortcut?: string;
+  enabled?: boolean;
+}
+
 export interface ClickPixelArgs {
   x: number;
   y: number;
@@ -297,6 +306,13 @@ export interface NativeAdapter {
 
   /** Optional readiness probe — returns false if the adapter can't work here. */
   isAvailable?(): Promise<boolean>;
+
+  /** List the frontmost app's menu commands with their keyboard shortcuts. */
+  menuCommands?(): Promise<MenuCommand[]>;
+
+  /** Invoke a menu command by title path (e.g. ["File","Save As…"]) — opens the
+   *  menu, presses the item; the reliable way to run a command without hunting. */
+  menuInvoke?(args: { path?: string[]; title?: string }): Promise<{ invoked: string }>;
 
   /**
    * Windows-only: dispatch a UIA control pattern directly (Invoke,

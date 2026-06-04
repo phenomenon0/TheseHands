@@ -77,6 +77,14 @@ export interface RunTaskOptions {
   seedObservation?: boolean;
   /** Per-step structured log sink. */
   onStep?: (a: ActionRecord) => void;
+  /**
+   * Optional "effect probe" — returns a short description of side effects since
+   * the last call (e.g. filesystem changes, clipboard change) or "" if none.
+   * Called after each state-changing action and appended to the ping-back, so
+   * the agent learns the effect of an action via cross-process signals (file
+   * saved/created/deleted) WITHOUT needing to see the UI.
+   */
+  effectProbe?: () => Promise<string> | string;
 }
 
 const TOOL_SPECS: ToolSpec[] = [
@@ -140,6 +148,16 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
         steps++;
         const rec = await executeCall(adapter, call, steps);
         toolMs += rec.durationMs;
+        // Effect probe: cross-process change signals (files saved/deleted,
+        // clipboard) — appended so the agent learns the action's real effect.
+        if (opts.effectProbe && rec.ok && !OBSERVE_TOOLS.has(call.name)) {
+          try {
+            const fx = await opts.effectProbe();
+            if (fx) rec.message += `\n${fx}`;
+          } catch {
+            /* probe failures never break the loop */
+          }
+        }
         actions.push(rec);
         opts.onStep?.(rec);
         turns.push({

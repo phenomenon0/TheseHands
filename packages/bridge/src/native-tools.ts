@@ -172,6 +172,40 @@ export const NATIVE_TOOLS: NativeTool[] = [
     },
   },
   {
+    name: "native_menu",
+    description:
+      "List the frontmost app's menu commands with their keyboard shortcuts (e.g. 'File > Save As… (⇧⌘S)'). Use this to discover what you can do and the hotkey for it, then native_key the shortcut or native_menu_invoke the command.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    async run(adapter) {
+      if (!adapter.menuCommands) throw new Error("menu listing not supported on this platform");
+      const cmds = await adapter.menuCommands();
+      const enabled = cmds.filter((c) => c.enabled !== false);
+      const lines = enabled.map((c) => `${c.path}${c.shortcut ? ` (${c.shortcut})` : ""}`).slice(0, 120);
+      return { message: `Menu commands (${enabled.length}):\n${lines.join("\n")}`, data: cmds };
+    },
+  },
+  {
+    name: "native_menu_invoke",
+    description:
+      "Run a menu command directly by its title path, e.g. path ['File','Save As…'] or ['Format','Font','Bold']. The reliable way to execute an app command without hunting for a button. Opens the menu and presses the item.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "array", items: { type: "string" }, description: "Title path, e.g. ['File','Save As…']." },
+        title: { type: "string", description: "Single command title (used if path is omitted)." },
+      },
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      if (!adapter.menuInvoke) throw new Error("menu invoke not supported on this platform");
+      const res = await adapter.menuInvoke({
+        path: args.path as string[] | undefined,
+        title: args.title as string | undefined,
+      });
+      return { message: `Invoked menu command: ${res.invoked}`, data: res };
+    },
+  },
+  {
     name: "native_key",
     description:
       "Send a key or key combo to the focused widget. Accepts chars ('a'), keysyms ('Return', 'Tab', 'Escape', 'F10'), or combos ('Ctrl+l', 'Alt+F10').",
@@ -233,6 +267,29 @@ export const NATIVE_TOOLS: NativeTool[] = [
     async run(adapter, args) {
       const result = await adapter.focusWindow(String(args.appId ?? ""));
       return { message: `focus_window dispatched=${result.dispatched}`, data: result };
+    },
+  },
+  {
+    name: "native_clipboard_get",
+    description: "Read the current clipboard (pasteboard) text. Use to capture a value you copied (Cmd+C) and carry it across apps.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    async run() {
+      const { stdout } = await execFileAsync("/usr/bin/pbpaste", [], { maxBuffer: 4 * 1024 * 1024 });
+      return { message: `Clipboard: ${stdout.slice(0, 400)}`, data: { text: stdout } };
+    },
+  },
+  {
+    name: "native_clipboard_set",
+    description: "Set the clipboard (pasteboard) text, so you can paste it (Cmd+V) into a field.",
+    parameters: {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+      additionalProperties: false,
+    },
+    async run(_adapter, args) {
+      await execFileAsync("/usr/bin/pbcopy", [], { input: String(args.text ?? "") } as never);
+      return { message: `Clipboard set (${String(args.text ?? "").length} chars).` };
     },
   },
   {
