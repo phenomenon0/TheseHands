@@ -257,6 +257,7 @@ const OBSERVE_TOOLS = new Set(["native_tree", "native_locate", "native_screen_gr
  *  the user's other (frontmost) apps can't contaminate the agent. */
 const TARGETABLE = new Set([
   "native_tree", "native_locate", "native_menu", "native_menu_invoke", "native_type_into",
+  "native_key", "native_type", "native_click_pixel",
 ]);
 
 /**

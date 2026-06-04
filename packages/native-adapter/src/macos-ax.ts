@@ -218,8 +218,8 @@ export const macosAxAdapter: NativeAdapter = {
     return { method: res.data?.method ?? "unknown" };
   },
 
-  async typeText(handle, text) {
-    const res = await runHelper({ op: "type", text, handle: handle ?? undefined });
+  async typeText(handle, text, app) {
+    const res = await runHelper({ op: "type", text, handle: handle ?? undefined, app });
     if (!res.ok) throw new Error(res.error ?? "type failed");
   },
 
@@ -230,8 +230,8 @@ export const macosAxAdapter: NativeAdapter = {
     return res.data;
   },
 
-  async key(event: KeyEvent) {
-    const res = await runHelper({ op: "key", key: event.key });
+  async key(event: KeyEvent, app?: string) {
+    const res = await runHelper({ op: "key", key: event.key, app });
     if (!res.ok) throw new Error(res.error ?? "key failed");
   },
 
@@ -264,12 +264,13 @@ export const macosAxAdapter: NativeAdapter = {
     };
   },
 
-  async clickPixel(args: ClickPixelArgs): Promise<void> {
+  async clickPixel(args: ClickPixelArgs, app?: string): Promise<void> {
     const res = await runHelper({
       op: "click_pixel",
       x: args.x,
       y: args.y,
       button: args.button ?? "left",
+      app,
     });
     if (!res.ok) throw new Error(res.error ?? "click_pixel failed");
   },

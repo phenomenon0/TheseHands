@@ -283,15 +283,17 @@ export interface NativeAdapter {
   /** Click an element previously returned from locate. Returns which method fired. */
   click(handle: NodeHandle): Promise<ClickResult>;
 
-  /** Type text into an element (or the focused one if handle is null). */
-  typeText(handle: NodeHandle | null, text: string): Promise<void>;
+  /** Type text into an element (or the focused one if handle is null). `app`
+   *  targets the CGEvent fallback to a specific app (background-safe). */
+  typeText(handle: NodeHandle | null, text: string, app?: string): Promise<void>;
 
   /** Dump the accessibility tree rooted at handle, or the target `app` by name
    *  (so the user's other frontmost apps don't contaminate it), else the active window. */
   getTree(handle?: NodeHandle, app?: string): Promise<TreeNode>;
 
-  /** Send a key or key combo to the focused widget. */
-  key(event: KeyEvent): Promise<void>;
+  /** Send a key or key combo. `app` delivers it to that app's PID
+   *  (background-safe, no focus steal) instead of the global frontmost app. */
+  key(event: KeyEvent, app?: string): Promise<void>;
 
   /** Move focus to an element; returns true if the widget accepted focus. */
   focus(handle: NodeHandle): Promise<boolean>;
@@ -302,8 +304,8 @@ export interface NativeAdapter {
   /** Raise + focus a running app by desktop app-id (e.g. "org.telegram.desktop"). */
   focusWindow(appId: string): Promise<FocusWindowResult>;
 
-  /** Click at absolute desktop pixel coords via ScreenCast stream (Wayland). */
-  clickPixel(args: ClickPixelArgs): Promise<void>;
+  /** Click at absolute desktop pixel coords. `app` delivers to that app's PID. */
+  clickPixel(args: ClickPixelArgs, app?: string): Promise<void>;
 
   /** Optional readiness probe — returns false if the adapter can't work here. */
   isAvailable?(): Promise<boolean>;

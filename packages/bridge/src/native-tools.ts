@@ -175,6 +175,7 @@ export const NATIVE_TOOLS: NativeTool[] = [
       properties: {
         handle: HANDLE_SCHEMA,
         text: { type: "string", description: "Text to type." },
+        app: { type: "string", description: "Target app name (delivers to that app)." },
       },
       required: ["text"],
       additionalProperties: false,
@@ -182,7 +183,7 @@ export const NATIVE_TOOLS: NativeTool[] = [
     async run(adapter, args) {
       const handle = args.handle ? asHandle(args.handle) : null;
       const text = String(args.text ?? "");
-      await adapter.typeText(handle, text);
+      await adapter.typeText(handle, text, args.app as string | undefined);
       return { message: `Typed ${text.length} character(s).` };
     },
   },
@@ -256,13 +257,16 @@ export const NATIVE_TOOLS: NativeTool[] = [
       "Send a key or key combo to the focused widget. Accepts chars ('a'), keysyms ('Return', 'Tab', 'Escape', 'F10'), or combos ('Ctrl+l', 'Alt+F10').",
     parameters: {
       type: "object",
-      properties: { key: { type: "string" } },
+      properties: {
+        key: { type: "string" },
+        app: { type: "string", description: "Target app name (delivers to that app, no focus steal)." },
+      },
       required: ["key"],
       additionalProperties: false,
     },
     async run(adapter, args) {
       const key = String(args.key ?? "");
-      await adapter.key({ key });
+      await adapter.key({ key }, args.app as string | undefined);
       return { message: `Sent key: ${key}` };
     },
   },
@@ -380,6 +384,7 @@ export const NATIVE_TOOLS: NativeTool[] = [
         x: { type: "number" },
         y: { type: "number" },
         button: { type: "string", enum: ["left", "right", "middle"] },
+        app: { type: "string", description: "Target app name (delivers to that app)." },
       },
       required: ["x", "y"],
       additionalProperties: false,
@@ -390,7 +395,7 @@ export const NATIVE_TOOLS: NativeTool[] = [
         y: Number(args.y),
         button: (args.button as PointerButton | undefined) ?? "left",
       };
-      await adapter.clickPixel(a);
+      await adapter.clickPixel(a, args.app as string | undefined);
       return { message: `Clicked pixel (${a.x}, ${a.y}) with ${a.button}.` };
     },
   },

@@ -289,7 +289,7 @@ func resolveHandle(_ handleJSON: [String: Any]) -> (AXUIElement, NodeHandle)? {
     return (el, handle)
 }
 
-func clickElement(_ element: AXUIElement) -> String {
+func clickElement(_ element: AXUIElement, pid: pid_t? = nil) -> String {
     // 1) Try AXPress action (works for almost all toolkit buttons, menu items).
     let actions = axActions(element)
     if actions.contains(kAXPressAction as String) {
@@ -308,7 +308,7 @@ func clickElement(_ element: AXUIElement) -> String {
 
     // 2) Focus + Return key (works for text fields with default buttons)
     if AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, true as CFBoolean) == .success {
-        postKeyEvent(keyCode: 0x24, flags: []) // kVK_Return
+        postKeyEvent(keyCode: 0x24, flags: [], pid: pid) // kVK_Return
         return "focus+enter"
     }
 
@@ -328,16 +328,18 @@ func clickElement(_ element: AXUIElement) -> String {
         AXValueGetValue(s as! AXValue, .cgSize, &size)
     }
     let clickPoint = CGPoint(x: point.x + size.width / 2.0, y: point.y + size.height / 2.0)
-    postMouseClick(at: clickPoint)
+    postMouseClick(at: clickPoint, pid: pid)
     return "mouse"
 }
 
 func click(_ params: [String: Any]) -> HelperResponse {
     guard let handleRaw = params["handle"] as? [String: Any],
-          let (element, _) = resolveHandle(handleRaw) else {
+          let (element, handle) = resolveHandle(handleRaw) else {
         return .failure("element not found for handle")
     }
-    let method = clickElement(element)
+    // Deliver any CGEvent fallback (Return / mouse) to the element's own app PID,
+    // so it works on a background window without stealing the user's focus.
+    let method = clickElement(element, pid: handle.pid)
     return .success(.object(["method": .string(method)]))
 }
 
@@ -347,8 +349,10 @@ func typeText(_ params: [String: Any]) -> HelperResponse {
     guard let text = params["text"] as? String else {
         return .failure("missing text")
     }
+    var pid: pid_t? = (params["app"] as? String).flatMap { $0.isEmpty ? nil : runningApps(matching: $0).first?.processIdentifier }
     if let handleRaw = params["handle"] as? [String: Any],
-       let (element, _) = resolveHandle(handleRaw) {
+       let (element, handle) = resolveHandle(handleRaw) {
+        pid = handle.pid
         // Preferred: set AXValue directly. Avoids layout-dependent keycode
         // mapping and works instantly even for long strings.
         if AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFString) == .success {
@@ -357,7 +361,7 @@ func typeText(_ params: [String: Any]) -> HelperResponse {
         // Next best: focus the element first, then drop through to CGEvent typing.
         _ = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, true as CFBoolean)
     }
-    postUnicodeString(text)
+    postUnicodeString(text, pid: pid)
     return .success()
 }
 
@@ -434,19 +438,29 @@ func parseKey(_ spec: String) -> (CGEventFlags, CGKeyCode?, String?)? {
     return nil
 }
 
-func postKeyEvent(keyCode: CGKeyCode, flags: CGEventFlags) {
-    let src = CGEventSource(stateID: .combinedSessionState)
-    if let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true) {
-        down.flags = flags
-        down.post(tap: .cgSessionEventTap)
-    }
-    if let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false) {
-        up.flags = flags
-        up.post(tap: .cgSessionEventTap)
+/// Deliver an event to a specific app by PID (background-safe, no focus steal)
+/// when a pid is given, else to the global session tap (frontmost app).
+func postEvent(_ event: CGEvent, pid: pid_t?) {
+    if let pid = pid, pid > 0 {
+        event.postToPid(pid)
+    } else {
+        event.post(tap: .cgSessionEventTap)
     }
 }
 
-func postUnicodeString(_ text: String) {
+func postKeyEvent(keyCode: CGKeyCode, flags: CGEventFlags, pid: pid_t? = nil) {
+    let src = CGEventSource(stateID: .combinedSessionState)
+    if let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true) {
+        down.flags = flags
+        postEvent(down, pid: pid)
+    }
+    if let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false) {
+        up.flags = flags
+        postEvent(up, pid: pid)
+    }
+}
+
+func postUnicodeString(_ text: String, pid: pid_t? = nil) {
     let src = CGEventSource(stateID: .combinedSessionState)
     // Chunk so each event fits in a single keyboard event buffer (macOS caps
     // per-event strings around 20 UTF-16 code units, but we split by
@@ -461,11 +475,11 @@ func postUnicodeString(_ text: String) {
         }
         if let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true) {
             down.keyboardSetUnicodeString(stringLength: count, unicodeString: chars)
-            down.post(tap: .cgSessionEventTap)
+            postEvent(down, pid: pid)
         }
         if let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false) {
             up.keyboardSetUnicodeString(stringLength: count, unicodeString: chars)
-            up.post(tap: .cgSessionEventTap)
+            postEvent(up, pid: pid)
         }
     }
 }
@@ -475,8 +489,11 @@ func key(_ params: [String: Any]) -> HelperResponse {
           let (flags, keyCode, fallbackChar) = parseKey(spec) else {
         return .failure("unknown key spec: \(params["key"] ?? "<nil>")")
     }
+    // If an `app` target is given, deliver to that app's PID (background-safe,
+    // no focus steal); else fall to the global frontmost app.
+    let pid: pid_t? = (params["app"] as? String).flatMap { $0.isEmpty ? nil : runningApps(matching: $0).first?.processIdentifier }
     if let code = keyCode {
-        postKeyEvent(keyCode: code, flags: flags)
+        postKeyEvent(keyCode: code, flags: flags, pid: pid)
         return .success()
     }
     if let ch = fallbackChar {
@@ -485,13 +502,13 @@ func key(_ params: [String: Any]) -> HelperResponse {
         // input method instead, so Ctrl+L (for example) becomes a raw "l"
         // with no modifier. Fall back to virtual keycode lookup for ASCII.
         if flags.isEmpty {
-            postUnicodeString(ch)
+            postUnicodeString(ch, pid: pid)
             return .success()
         }
         if let ascii = ch.lowercased().unicodeScalars.first?.value, ascii < 128 {
             let keycode = asciiToKeyCode(Character(UnicodeScalar(ascii)!))
             if let kc = keycode {
-                postKeyEvent(keyCode: kc, flags: flags)
+                postKeyEvent(keyCode: kc, flags: flags, pid: pid)
                 return .success()
             }
         }
@@ -518,7 +535,7 @@ func asciiToKeyCode(_ c: Character) -> CGKeyCode? {
 
 // MARK: - Mouse
 
-func postMouseClick(at point: CGPoint, button: CGMouseButton = .left) {
+func postMouseClick(at point: CGPoint, button: CGMouseButton = .left, pid: pid_t? = nil) {
     let src = CGEventSource(stateID: .combinedSessionState)
     let (downType, upType): (CGEventType, CGEventType) = {
         switch button {
@@ -529,15 +546,15 @@ func postMouseClick(at point: CGPoint, button: CGMouseButton = .left) {
     }()
     if let move = CGEvent(mouseEventSource: src, mouseType: .mouseMoved,
                           mouseCursorPosition: point, mouseButton: button) {
-        move.post(tap: .cgSessionEventTap)
+        postEvent(move, pid: pid)
     }
     if let down = CGEvent(mouseEventSource: src, mouseType: downType,
                           mouseCursorPosition: point, mouseButton: button) {
-        down.post(tap: .cgSessionEventTap)
+        postEvent(down, pid: pid)
     }
     if let up = CGEvent(mouseEventSource: src, mouseType: upType,
                         mouseCursorPosition: point, mouseButton: button) {
-        up.post(tap: .cgSessionEventTap)
+        postEvent(up, pid: pid)
     }
 }
 
@@ -553,7 +570,8 @@ func clickPixel(_ params: [String: Any]) -> HelperResponse {
         default: return .left
         }
     }()
-    postMouseClick(at: CGPoint(x: x, y: y), button: button)
+    let pid: pid_t? = (params["app"] as? String).flatMap { $0.isEmpty ? nil : runningApps(matching: $0).first?.processIdentifier }
+    postMouseClick(at: CGPoint(x: x, y: y), button: button, pid: pid)
     return .success(.object(["x": .double(x), "y": .double(y)]))
 }
 
