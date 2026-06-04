@@ -114,8 +114,15 @@ export const NATIVE_TOOLS: NativeTool[] = [
     },
     async run(adapter, args) {
       const handle = args.handle ? asHandle(args.handle) : undefined;
-      const tree = await adapter.getTree(handle);
-      const compact = renderTreeCompact(tree as unknown as TreeNodeLike);
+      let tree = await adapter.getTree(handle);
+      let compact = renderTreeCompact(tree as unknown as TreeNodeLike);
+      // AX can lag right after an app activates — the tree comes back empty for
+      // a beat. Retry once before reporting "nothing here".
+      if (!handle && compact.startsWith("(no readable")) {
+        await sleep(450);
+        tree = await adapter.getTree();
+        compact = renderTreeCompact(tree as unknown as TreeNodeLike);
+      }
       return { message: `Screen (${summarizeTree(tree as never)})\n${compact}`, data: tree };
     },
   },

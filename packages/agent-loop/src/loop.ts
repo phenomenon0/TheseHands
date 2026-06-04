@@ -114,8 +114,14 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
   let firstUser = `TASK: ${opts.instruction}`;
   if (opts.seedObservation !== false) {
     try {
-      const tree = await adapter.getTree();
-      firstUser += `\n\n${formatObservation(renderTreeCompact(tree as never))}`;
+      let tree = await adapter.getTree();
+      let compact = renderTreeCompact(tree as never);
+      if (compact.startsWith("(no readable")) {
+        await new Promise((r) => setTimeout(r, 450));
+        tree = await adapter.getTree();
+        compact = renderTreeCompact(tree as never);
+      }
+      firstUser += `\n\n${formatObservation(compact)}`;
     } catch {
       /* tree may be unavailable (no focused window / no permission) — proceed */
     }
