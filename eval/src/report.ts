@@ -14,6 +14,7 @@ export interface TaskReport {
   metrics: TaskMetrics;
   invalidRuns: number;
   avgSteps: number;
+  meanRunMs: number;
   totalTokens: number;
 }
 
@@ -39,6 +40,7 @@ export function buildReport(
     const scores = valid.map((rec) => rec.score);
     const metrics = taskMetrics(scores, meta.k);
     const avgSteps = valid.length ? valid.reduce((a, b) => a + b.steps, 0) / valid.length : 0;
+    const meanRunMs = valid.length ? valid.reduce((a, b) => a + b.durationMs, 0) / valid.length : 0;
     const totalTokens = r.records.reduce(
       (a, b) => a + b.usage.inputTokens + b.usage.outputTokens,
       0,
@@ -50,6 +52,7 @@ export function buildReport(
       metrics,
       invalidRuns: r.records.length - valid.length,
       avgSteps,
+      meanRunMs,
       totalTokens,
     };
   });
@@ -94,13 +97,13 @@ export function renderMarkdown(report: SuiteReport): string {
   L.push("");
   L.push("## Per task");
   L.push("");
-  L.push("| task | diff | mean score | ±SD | full-solve | pass@k | pass^k | 95% CI | steps | flaky |");
-  L.push("|---|--:|--:|--:|--:|--:|--:|---|--:|:-:|");
+  L.push("| task | diff | mean score | ±SD | full-solve | pass@k | pass^k | 95% CI | steps | secs | flaky |");
+  L.push("|---|--:|--:|--:|--:|--:|--:|---|--:|--:|:-:|");
   for (const t of report.tasks) {
     const m = t.metrics;
     const ci = `${pct(m.ci95[0])}–${pct(m.ci95[1])}`;
     L.push(
-      `| ${t.id} | ${t.difficulty} | ${pct(m.meanScore)} | ${m.sd.toFixed(2)} | ${pct(m.sr)} (${m.nSuccess}/${m.nRuns}) | ${pct(m.passAtK)} | ${pct(m.passPowK)} | ${ci} | ${t.avgSteps.toFixed(1)} | ${m.flaky ? "⚠️" : ""} |`,
+      `| ${t.id} | ${t.difficulty} | ${pct(m.meanScore)} | ${m.sd.toFixed(2)} | ${pct(m.sr)} (${m.nSuccess}/${m.nRuns}) | ${pct(m.passAtK)} | ${pct(m.passPowK)} | ${ci} | ${t.avgSteps.toFixed(1)} | ${(t.meanRunMs / 1000).toFixed(1)} | ${m.flaky ? "⚠️" : ""} |`,
     );
   }
   const flaky = report.tasks.filter((t) => t.metrics.flaky);

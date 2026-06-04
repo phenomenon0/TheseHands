@@ -54,6 +54,9 @@ export interface Trajectory {
 
   usage: { inputTokens: number; outputTokens: number };
   durationMs: number;
+  /** Latency split: model thinking vs. hands acting (ms). */
+  modelMs: number;
+  toolMs: number;
   timestamp: string;
   error?: string;
 }
@@ -89,6 +92,8 @@ export function buildTrajectory(args: {
     checks: record.checks,
     usage: result.usage,
     durationMs: result.durationMs,
+    modelMs: result.modelMs,
+    toolMs: result.toolMs,
     timestamp: args.timestamp,
     error: result.error ?? record.error,
   };

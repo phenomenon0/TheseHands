@@ -27,6 +27,11 @@ Execution-based, multi-run evaluation for the computer-use loop — modeled on
   Wilson 95% CI**. Tasks with SD > 0.3 are flagged non-deterministic.
   - `pass@k` = capability ceiling (≥1 of k full-solves)
   - `pass^k` = reliability (all k consecutive full-solve)
+- **Time eval.** Latency is part of "working". Every run is timed end-to-end and
+  per tool call. The report includes per-tool **p50 / p95 / max + error/timeout
+  rate** (flagging tools over a p95 budget) and the per-run **model-vs-hands**
+  split, and traces carry per-step latency. This quantifies the breakage map —
+  e.g. `native_locate` shows up p95-over-budget with a high timeout rate.
 - **Tasks are hard on purpose** — multi-step, cross-app, perception-requiring,
   with strict checks (no "just open an app"), plus an infeasible task that tests
   refusal vs. hallucination.

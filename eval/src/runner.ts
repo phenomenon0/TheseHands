@@ -29,6 +29,11 @@ export interface RunRecord {
   agentStatus: RunResult["status"];
   steps: number;
   durationMs: number;
+  /** Time waiting on the model vs. in the hands (ms). */
+  modelMs: number;
+  toolMs: number;
+  /** Per-tool-call latencies for this run — fuel for the time eval. */
+  toolTimings: Array<{ tool: string; ms: number; ok: boolean }>;
   usage: { inputTokens: number; outputTokens: number };
   checks: Array<CheckResult & { kind: string; description?: string; weight?: number }>;
   claimedSuccess: boolean;
@@ -113,6 +118,9 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
         agentStatus: result.status,
         steps: result.steps,
         durationMs: result.durationMs,
+        modelMs: result.modelMs,
+        toolMs: result.toolMs,
+        toolTimings: result.actions.map((a) => ({ tool: a.tool, ms: a.durationMs, ok: a.ok })),
         usage: result.usage,
         checks,
         claimedSuccess: result.claimedSuccess,
@@ -130,6 +138,9 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
         agentStatus: "error",
         steps: 0,
         durationMs: 0,
+        modelMs: 0,
+        toolMs: 0,
+        toolTimings: [],
         usage: { inputTokens: 0, outputTokens: 0 },
         checks: [],
         claimedSuccess: false,
@@ -160,6 +171,8 @@ function errorResult(err: unknown): RunResult {
     error: err instanceof Error ? err.message : String(err),
     usage: { inputTokens: 0, outputTokens: 0 },
     durationMs: 0,
+    modelMs: 0,
+    toolMs: 0,
     system: "",
     transcript: [],
   };
@@ -174,6 +187,9 @@ function invalidRecord(run: number, reason: string): RunRecord {
     agentStatus: "error",
     steps: 0,
     durationMs: 0,
+    modelMs: 0,
+    toolMs: 0,
+    toolTimings: [],
     usage: { inputTokens: 0, outputTokens: 0 },
     checks: [],
     claimedSuccess: false,

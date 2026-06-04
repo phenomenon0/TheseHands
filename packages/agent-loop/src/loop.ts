@@ -23,6 +23,8 @@ export interface ActionRecord {
   args: Record<string, unknown>;
   ok: boolean;
   message: string;
+  /** Wall-clock latency of this tool call (ms) — the hands' time. */
+  durationMs: number;
 }
 
 export interface RunResult {
@@ -35,7 +37,12 @@ export interface RunResult {
   claimedSuccess: boolean;
   error?: string;
   usage: { inputTokens: number; outputTokens: number };
+  /** Total wall-clock of the run. */
   durationMs: number;
+  /** Time spent waiting on the model (sum of completion latencies). */
+  modelMs: number;
+  /** Time spent in the hands (sum of tool-call latencies). */
+  toolMs: number;
   /** The system prompt used — recorded for training reproducibility. */
   system: string;
   /**
@@ -92,6 +99,8 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
   const maxSteps = opts.maxSteps ?? 20;
   const actions: ActionRecord[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
+  let modelMs = 0;
+  let toolMs = 0;
 
   const turns: Turn[] = [];
   let firstUser = `TASK: ${opts.instruction}`;
@@ -108,7 +117,9 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
   let steps = 0;
   try {
     while (steps < maxSteps) {
+      const mt0 = monotonicMs();
       const completion = await opts.model.complete(SYSTEM_PROMPT, turns, TOOL_SPECS);
+      modelMs += monotonicMs() - mt0;
       usage.inputTokens += completion.usage?.inputTokens ?? 0;
       usage.outputTokens += completion.usage?.outputTokens ?? 0;
 
@@ -128,6 +139,7 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
         }
         steps++;
         const rec = await executeCall(adapter, call, steps);
+        toolMs += rec.durationMs;
         actions.push(rec);
         opts.onStep?.(rec);
         turns.push({
@@ -155,6 +167,8 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
       claimedSuccess,
       usage,
       durationMs: monotonicMs() - startedAt,
+      modelMs,
+      toolMs,
       system: SYSTEM_PROMPT,
       transcript: [...turns],
     };
@@ -168,11 +182,12 @@ async function executeCall(
 ): Promise<ActionRecord> {
   const tool = NATIVE_TOOLS_BY_NAME.get(call.name);
   if (!tool) {
-    return { step, tool: call.name, args: call.args, ok: false, message: `unknown tool: ${call.name}` };
+    return { step, tool: call.name, args: call.args, ok: false, message: `unknown tool: ${call.name}`, durationMs: 0 };
   }
+  const t0 = monotonicMs();
   try {
     const out = await tool.run(adapter, call.args);
-    return { step, tool: call.name, args: call.args, ok: true, message: out.message };
+    return { step, tool: call.name, args: call.args, ok: true, message: out.message, durationMs: monotonicMs() - t0 };
   } catch (err) {
     return {
       step,
@@ -180,6 +195,7 @@ async function executeCall(
       args: call.args,
       ok: false,
       message: err instanceof Error ? err.message : String(err),
+      durationMs: monotonicMs() - t0,
     };
   }
 }

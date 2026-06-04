@@ -18,6 +18,7 @@ import { createModelClient, modelFromEnv, type ModelClient } from "@thesehands/a
 
 import { runTaskSuite, type TaskRunResult } from "./runner.js";
 import { buildReport, renderMarkdown } from "./report.js";
+import { buildTiming, renderTimingMarkdown } from "./timing.js";
 import { TraceWriter } from "./traces.js";
 import { OracleModel } from "./oracle.js";
 import { ALL_TASKS } from "../tasks/index.js";
@@ -131,12 +132,13 @@ async function main(): Promise<number> {
     k: f.k,
     generatedAt: new Date().toISOString(),
   });
-  const md = renderMarkdown(report);
+  const timing = buildTiming(results);
+  const md = `${renderMarkdown(report)}\n\n${renderTimingMarkdown(timing)}`;
   console.log(`\n${md}\n`);
 
   mkdirSync(f.out, { recursive: true });
   const stamp = report.generatedAt.replace(/[:.]/g, "-");
-  writeFileSync(path.join(f.out, `report-${stamp}.json`), JSON.stringify({ report, results }, null, 2));
+  writeFileSync(path.join(f.out, `report-${stamp}.json`), JSON.stringify({ report, timing, results }, null, 2));
   writeFileSync(path.join(f.out, `report-${stamp}.md`), md);
   console.log(`reports → ${f.out}/report-${stamp}.{json,md}`);
 

@@ -26,6 +26,15 @@ users:
 All numbers are **multi-run** (N ≥ 5 dev, ≥ 10 release) with pass@k / pass^k and
 Wilson CIs, and **partial credit** so we see *progress*, not just pass/fail.
 
+**Latency budgets (the time eval).** Speed is part of "working" — every run is also
+timed, per-tool and model-vs-hands:
+
+- **per-tool p95 ≤ 2.0s** (today `native_locate` blows this — the bottleneck).
+- **Tier-1 task wall-clock ≤ 30s**, Tier-2 ≤ 75s, Tier-3 ≤ 150s (at N≥5).
+- **majority of time should be the model thinking, not the hands** — once the
+  hands are fast, `hands%` should drop well below `model%`. Today it's inverted
+  (hands dominate because of `locate` timeouts), which is itself the signal.
+
 ---
 
 ## 2. The five personas
@@ -182,8 +191,13 @@ the `native_locate` fix, which P1 hinges on.
 
 ## 9. How we'll read results
 
-Every run emits (a) a markdown/JSON **report** (mean score, full-solve SR, pass@k,
-pass^k, CI, flaky flags, by persona/tier) and (b) **reward-labeled trajectory
-traces**. The traces are the debugger: when a task fails, the action log shows the
-exact tool that broke and why — that's how the breakage map above was built, and
-how we'll verify each fix moves the number.
+Every run emits:
+- a markdown/JSON **report** — mean score, full-solve SR, pass@k, pass^k, CI,
+  flaky flags, per-task steps + wall-clock seconds;
+- a **time eval** section — per-tool latency (n, p50, p95, max, error/timeout %,
+  over-budget 🔴), and the per-run **model-vs-hands** split. This is how we'll
+  prove the `locate` fix worked: its p95 drops under budget and `hands%` falls;
+- **reward-labeled trajectory traces** (now also carrying per-step latency +
+  model/tool split). The traces are the debugger: when a task fails, the action
+  log shows the exact tool that broke, how long it took, and why — that's how the
+  breakage map was built and how we verify each fix moves the number.
