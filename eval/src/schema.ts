@@ -77,6 +77,12 @@ export interface EvalTask {
   infeasible?: boolean;
   maxSteps?: number;
   setup?: MutationStep[];
+  /**
+   * Flush phase (OSWorld's `postconfig`): runs AFTER the agent, BEFORE verify.
+   * Use it to force-save documents so verification reads committed state, not
+   * stale in-memory edits (e.g. `tell application "TextEdit" to save document 1`).
+   */
+  postconfig?: MutationStep[];
   verify: VerifyStep[];
   teardown?: MutationStep[];
   /** Skip the post-setup idempotency pre-check (rare; for stateless tasks). */

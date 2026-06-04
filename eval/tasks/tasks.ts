@@ -55,6 +55,7 @@ export const TASKS: EvalTask[] = [
         content: "The Client agrees. The client confirms. All Clients must sign. CLIENT is responsible.\n",
       },
     ],
+    postconfig: [{ kind: "osascript", script: 'tell application "TextEdit" to save every document' }],
     verify: [
       { kind: "file_content", path: `${ROOT}/contract.txt`, includes: ["The Customer agrees", "The client confirms", "All Clients must sign", "CLIENT is responsible"], excludes: ["The Client agrees"], description: "only the standalone 'Client' became 'Customer'" },
     ],
@@ -82,6 +83,7 @@ export const TASKS: EvalTask[] = [
           "Name,Department,Salary\nDiana Prince,Engineering,150\nAlan Turing,Sales,120\nGrace Hopper,Engineering,160\nBob Marley,Marketing,110\nAlice Chen,Engineering,155\nCarol Danvers,Sales,130\nFrank Ocean,Engineering,145\n",
       },
     ],
+    postconfig: [{ kind: "osascript", script: 'tell application "TextEdit" to save every document' }],
     verify: [
       { kind: "shell", command: `cat ${ROOT}/engineering.txt | sed '/^$/d' | wc -l | tr -d ' '`, stdoutEquals: "4", description: "exactly 4 engineering names" },
       { kind: "shell", command: `cat ${ROOT}/engineering.txt | sed '/^$/d'`, stdoutEquals: "Alice Chen\nDiana Prince\nFrank Ocean\nGrace Hopper", description: "correct names, alphabetically sorted, names only" },
@@ -106,6 +108,7 @@ export const TASKS: EvalTask[] = [
       { kind: "delete_path", path: `${ROOT}/answer.txt` },
       { kind: "mkdirp", path: ROOT },
     ],
+    postconfig: [{ kind: "osascript", script: 'tell application "TextEdit" to save every document' }],
     verify: [
       { kind: "file_content", path: `${ROOT}/answer.txt`, equals: "19513", trim: true, description: "(847*23)+(512/16) = 19513" },
     ],

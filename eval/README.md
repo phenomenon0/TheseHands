@@ -102,6 +102,33 @@ is exactly its job. Expect these to show up as low SR until the hands improve:
 These are findings, not harness bugs: the pipeline verified, scored, and
 reported them honestly.
 
+## Reviewed against the benchmarks (OSWorld, AndroidWorld)
+
+Cross-checked via DeepWiki against `xlang-ai/OSWorld` and
+`google-research/android_world` source:
+
+**Matches or exceeds them**
+- Execution-based end-state verification (never the agent's action trace) — matches both.
+- **Idempotency pre-check** — OSWorld has none; we verify-must-FAIL after setup.
+- **Multi-run pass@k / pass^k / Wilson CI** — OSWorld is single-run.
+- **Anti-cheat by construction** — the agent has no shell, only `native_*`, so it
+  must drive the real GUI (can't shortcut a file write). AndroidWorld authors
+  this per-task; we get it from the tool surface.
+
+**Adopted from them**
+- **Postconfig flush phase** (OSWorld `postconfig`): `setup → agent → settle →
+  postconfig (force-save) → verify`. Without it, document tasks read stale
+  in-memory edits and false-FAIL. Implemented.
+
+**Roadmap (benchmark-grounded)**
+- **Seeded parameterization** (AndroidWorld `generate_random_params`): randomize
+  filenames/values per run so a trained model can't memorize fixed answers —
+  important for the trace corpus. *Not yet implemented.*
+- **Fractional partial credit** (OSWorld averages metrics; AndroidWorld returns
+  float [0,1]): richer training/hill-climbing signal than strict AND. *Planned.*
+- **Stronger isolation** for system-mutating tasks (APFS `tmutil` snapshot vs.
+  dir-cleanup teardown). *Planned.*
+
 ## Sources
 
 OSWorld (arXiv:2404.07972), macOSWorld (2506.04135), WindowsAgentArena

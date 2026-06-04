@@ -86,6 +86,10 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
         maxSteps: task.maxSteps ?? 20,
       });
       await sleep(settleMs);
+      // Flush phase (OSWorld postconfig): force-save etc. so verify reads
+      // committed state, not stale in-memory edits.
+      await runMutations(task.postconfig);
+      if (task.postconfig?.length) await sleep(250);
       const { pass, checks } = await verifyAll(task.verify, {
         claimedInfeasible: result.status === "impossible",
       });
