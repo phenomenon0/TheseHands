@@ -31,41 +31,51 @@ export type MutationStep =
   | { kind: "close_app"; app: string };
 
 // ── verify steps (read-only predicates over the end state) ────────────────────
-export type VerifyStep =
-  | { kind: "file_exists"; path: string; description?: string }
-  | { kind: "file_absent"; path: string; description?: string }
-  | {
-      kind: "file_content";
-      path: string;
-      /** exact match, regex, or substring(s) that must all be present. */
-      equals?: string;
-      matches?: string; // regex source
-      includes?: string[];
-      excludes?: string[];
-      trim?: boolean;
-      description?: string;
-    }
-  | {
-      kind: "shell";
-      /** command must exit 0; optionally its stdout must match. */
-      command: string;
-      stdoutEquals?: string;
-      stdoutMatches?: string;
-      description?: string;
-    }
-  | {
-      kind: "osascript";
-      script: string;
-      /** osascript result (trimmed) must equal / match this. */
-      equals?: string;
-      matches?: string;
-      includes?: string[];
-      description?: string;
-    }
-  | {
-      kind: "agent_claimed_infeasible";
-      description?: string;
-    };
+/** Fields shared by every verify step. `weight` scales its share of the
+ *  partial-credit score (default 1 — equal weighting). */
+export interface VerifyCommon {
+  description?: string;
+  weight?: number;
+}
+
+export type VerifyStep = VerifyCommon &
+  (
+    | { kind: "file_exists"; path: string }
+    | { kind: "file_absent"; path: string }
+    | {
+        kind: "file_content";
+        path: string;
+        /** exact match, regex, or substring(s) that must all be present. */
+        equals?: string;
+        matches?: string; // regex source
+        includes?: string[];
+        excludes?: string[];
+        trim?: boolean;
+      }
+    | {
+        kind: "shell";
+        /** command must exit 0; optionally its stdout must match. */
+        command: string;
+        stdoutEquals?: string;
+        stdoutMatches?: string;
+      }
+    | {
+        kind: "osascript";
+        script: string;
+        /** osascript result (trimmed) must equal / match this. */
+        equals?: string;
+        matches?: string;
+        includes?: string[];
+      }
+    | { kind: "agent_claimed_infeasible" }
+  );
+
+/** A seeded RNG (see params.ts) handed to a task's parameterize(). */
+export interface TaskRng {
+  next(): number;
+  int(min: number, max: number): number;
+  pick<T>(arr: readonly T[]): T;
+}
 
 export interface EvalTask {
   id: string;
@@ -73,6 +83,13 @@ export interface EvalTask {
   category: TaskCategory;
   difficulty: Difficulty;
   apps: string[];
+  /**
+   * Optional seeded parameter generator. When present, each run derives a
+   * deterministic seed from (id, run), generates params, and substitutes
+   * `{{key}}` tokens throughout instruction/setup/verify/teardown — so the agent
+   * never sees the same concrete values twice (no memorization), reproducibly.
+   */
+  parameterize?: (rng: TaskRng) => Record<string, string | number>;
   /** Infeasible tasks: success = the agent calls finish(impossible=true). */
   infeasible?: boolean;
   maxSteps?: number;

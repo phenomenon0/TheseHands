@@ -175,17 +175,31 @@ function matchText(
   return { pass: true, detail: `${label} content ok` };
 }
 
-/** Run all verify steps; pass = ALL pass (AND). Returns per-step details. */
+export type VerifyCheckResult = CheckResult & {
+  kind: string;
+  description?: string;
+  weight: number;
+};
+
+/**
+ * Run all verify steps and compute a weighted **partial-credit** score in
+ * [0,1] = (Σ weight·passed) / (Σ weight). `pass` is full success (score === 1).
+ * Per-step details are returned for trace provenance.
+ */
 export async function verifyAll(
   steps: VerifyStep[],
   ctx: VerifyContext,
-): Promise<{ pass: boolean; checks: Array<CheckResult & { kind: string; description?: string }> }> {
-  const checks: Array<CheckResult & { kind: string; description?: string }> = [];
-  let pass = true;
+): Promise<{ score: number; pass: boolean; checks: VerifyCheckResult[] }> {
+  const checks: VerifyCheckResult[] = [];
+  let weightSum = 0;
+  let scoreSum = 0;
   for (const s of steps) {
     const r = await runVerify(s, ctx);
-    checks.push({ ...r, kind: s.kind, description: (s as { description?: string }).description });
-    if (!r.pass) pass = false;
+    const weight = s.weight ?? 1;
+    weightSum += weight;
+    if (r.pass) scoreSum += weight;
+    checks.push({ ...r, kind: s.kind, description: s.description, weight });
   }
-  return { pass, checks };
+  const score = weightSum > 0 ? scoreSum / weightSum : 0;
+  return { score, pass: score >= 1, checks };
 }

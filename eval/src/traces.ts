@@ -30,10 +30,15 @@ export interface Trajectory {
   infeasible: boolean;
   run: number;
   model: string;
+  /** The concrete instruction the agent saw (post-parameter substitution). */
   instruction: string;
+  /** Concrete params for this run (seeded) — reproduces the exact instance. */
+  params?: Record<string, string | number>;
 
-  /** Terminal reward: 1 if verification passed, else 0. The training signal. */
+  /** Terminal reward = the fractional partial-credit score in [0,1] (Σweight·passed
+   *  / Σweight). The training signal — dense, not just 0/1. */
   reward: number;
+  /** Full success (score === 1) — convenience for binary filtering. */
   pass: boolean;
   agentStatus: RunResult["status"];
   claimedSuccess: boolean;
@@ -72,7 +77,8 @@ export function buildTrajectory(args: {
     run,
     model,
     instruction: task.instruction,
-    reward: record.pass ? 1 : 0,
+    params: record.params,
+    reward: record.score,
     pass: record.pass,
     agentStatus: result.status,
     claimedSuccess: result.claimedSuccess,

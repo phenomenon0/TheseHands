@@ -15,16 +15,22 @@ import { runTask, type ModelClient, type RunResult } from "@thesehands/agent-loo
 import type { EvalTask } from "./schema.js";
 import { runMutations, verifyAll, type CheckResult } from "./steps.js";
 import { buildTrajectory, type Trajectory } from "./traces.js";
+import { makeRng, seedFor, instantiate, type Params } from "./params.js";
 
 export interface RunRecord {
   run: number;
+  /** Fractional partial-credit score in [0,1]. */
+  score: number;
+  /** Full success (score === 1). */
   pass: boolean;
+  /** Concrete params used this run (when the task is parameterized). */
+  params?: Params;
   invalid?: string; // set when the run could not be scored (e.g. idempotency failed)
   agentStatus: RunResult["status"];
   steps: number;
   durationMs: number;
   usage: { inputTokens: number; outputTokens: number };
-  checks: Array<CheckResult & { kind: string; description?: string }>;
+  checks: Array<CheckResult & { kind: string; description?: string; weight?: number }>;
   claimedSuccess: boolean;
   error?: string;
 }
@@ -60,15 +66,21 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
   const records: RunRecord[] = [];
 
   for (let i = 1; i <= runs; i++) {
+    // Seeded parameterization → a fresh, reproducible task instance per run.
+    const params: Params | undefined = task.parameterize
+      ? task.parameterize(makeRng(seedFor(task.id, i)))
+      : undefined;
+    const t = params ? instantiate(task, params) : task;
+
     log(`  run ${i}/${runs}: setup`);
-    await runMutations(task.setup);
+    await runMutations(t.setup);
 
     // Idempotency pre-check: setup must NOT have already satisfied the task.
-    if (!task.skipIdempotencyCheck && !task.infeasible) {
-      const pre = await verifyAll(task.verify, { claimedInfeasible: false });
+    if (!t.skipIdempotencyCheck && !t.infeasible) {
+      const pre = await verifyAll(t.verify, { claimedInfeasible: false });
       if (pre.pass) {
         records.push(invalidRecord(i, "idempotency: verify passed right after setup (task pre-solved)"));
-        await runMutations(task.teardown);
+        await runMutations(t.teardown);
         log(`  run ${i}: INVALID (pre-solved)`);
         continue;
       }
@@ -80,22 +92,24 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
     let record: RunRecord;
     try {
       result = await runTask({
-        instruction: task.instruction,
+        instruction: t.instruction,
         model,
         adapter,
-        maxSteps: task.maxSteps ?? 20,
+        maxSteps: t.maxSteps ?? 20,
       });
       await sleep(settleMs);
       // Flush phase (OSWorld postconfig): force-save etc. so verify reads
       // committed state, not stale in-memory edits.
-      await runMutations(task.postconfig);
-      if (task.postconfig?.length) await sleep(250);
-      const { pass, checks } = await verifyAll(task.verify, {
+      await runMutations(t.postconfig);
+      if (t.postconfig?.length) await sleep(250);
+      const { score, pass, checks } = await verifyAll(t.verify, {
         claimedInfeasible: result.status === "impossible",
       });
       record = {
         run: i,
+        score,
         pass,
+        params,
         agentStatus: result.status,
         steps: result.steps,
         durationMs: result.durationMs,
@@ -104,12 +118,15 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
         claimedSuccess: result.claimedSuccess,
         error: result.error,
       };
-      log(`  run ${i}: ${pass ? "PASS" : "FAIL"} (agent ${result.status}, ${result.steps} steps)`);
+      const scoreStr = pass ? "PASS" : `${(score * 100).toFixed(0)}%`;
+      log(`  run ${i}: ${scoreStr} (agent ${result.status}, ${result.steps} steps)`);
     } catch (err) {
       result = errorResult(err);
       record = {
         run: i,
+        score: 0,
         pass: false,
+        params,
         agentStatus: "error",
         steps: 0,
         durationMs: 0,
@@ -123,10 +140,10 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
 
     records.push(record);
     opts.onTrajectory?.(
-      buildTrajectory({ task, run: i, model: model.model, result, record, timestamp: nowIso() }),
+      buildTrajectory({ task: t, run: i, model: model.model, result, record, timestamp: nowIso() }),
     );
 
-    await runMutations(task.teardown);
+    await runMutations(t.teardown);
   }
 
   return { task, records };
@@ -151,6 +168,7 @@ function errorResult(err: unknown): RunResult {
 function invalidRecord(run: number, reason: string): RunRecord {
   return {
     run,
+    score: 0,
     pass: false,
     invalid: reason,
     agentStatus: "error",

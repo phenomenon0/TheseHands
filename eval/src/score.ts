@@ -13,8 +13,13 @@
 
 export interface TaskMetrics {
   nRuns: number;
+  /** Number of FULL solves (score === 1). */
   nSuccess: number;
+  /** Full-solve rate (binary score===1) — used for pass@k / pass^k. */
   sr: number;
+  /** Mean partial-credit score in [0,1] — the fractional signal. */
+  meanScore: number;
+  /** Standard deviation of the per-run fractional scores. */
   sd: number;
   passAtK: number;
   passPowK: number;
@@ -61,16 +66,23 @@ export function stddev(xs: number[]): number {
   return Math.sqrt(variance);
 }
 
-export function taskMetrics(outcomes: boolean[], k = 3): TaskMetrics {
-  const n = outcomes.length;
-  const scores: number[] = outcomes.map((o) => (o ? 1 : 0));
-  const c = scores.reduce((a, b) => a + b, 0);
+/**
+ * @param scores per-run fractional scores in [0,1] (booleans accepted as 1/0).
+ * Full-solve metrics (pass@k, pass^k, CI, SR) use the binary score===1 count;
+ * meanScore is the average fractional partial credit.
+ */
+export function taskMetrics(scores: Array<number | boolean>, k = 3): TaskMetrics {
+  const xs: number[] = scores.map((s) => (typeof s === "boolean" ? (s ? 1 : 0) : s));
+  const n = xs.length;
+  const meanScore = n ? xs.reduce((a, b) => a + b, 0) / n : 0;
+  const c = xs.filter((s) => s >= 1).length; // full solves
   const sr = n ? c / n : 0;
-  const sd = stddev(scores);
+  const sd = stddev(xs);
   return {
     nRuns: n,
     nSuccess: c,
     sr,
+    meanScore,
     sd,
     passAtK: passAtK(n, c, k),
     passPowK: Math.pow(sr, k),

@@ -56,8 +56,13 @@ export const TASKS: EvalTask[] = [
       },
     ],
     postconfig: [{ kind: "osascript", script: 'tell application "TextEdit" to save every document' }],
+    // Granular checks → partial credit reflects how many constraints were honored.
     verify: [
-      { kind: "file_content", path: `${ROOT}/contract.txt`, includes: ["The Customer agrees", "The client confirms", "All Clients must sign", "CLIENT is responsible"], excludes: ["The Client agrees"], description: "only the standalone 'Client' became 'Customer'" },
+      { kind: "file_content", path: `${ROOT}/contract.txt`, includes: ["The Customer agrees"], description: "standalone 'Client' → 'Customer'" },
+      { kind: "file_content", path: `${ROOT}/contract.txt`, excludes: ["The Client agrees"], description: "old 'The Client agrees' gone" },
+      { kind: "file_content", path: `${ROOT}/contract.txt`, includes: ["The client confirms"], description: "lowercase 'client' preserved" },
+      { kind: "file_content", path: `${ROOT}/contract.txt`, includes: ["All Clients must sign"], description: "plural 'Clients' preserved" },
+      { kind: "file_content", path: `${ROOT}/contract.txt`, includes: ["CLIENT is responsible"], description: "all-caps 'CLIENT' preserved" },
     ],
     teardown: [
       { kind: "close_app", app: "TextEdit" },
@@ -101,8 +106,16 @@ export const TASKS: EvalTask[] = [
     category: "data_extraction",
     difficulty: 2,
     apps: ["Calculator", "TextEdit"],
+    // Seeded params → different numbers every run; the agent can't memorize 19513.
+    parameterize: (rng) => {
+      const a = rng.int(200, 989);
+      const b = rng.int(11, 97);
+      const d = rng.pick([2, 4, 8, 16]);
+      const c = d * rng.int(8, 60); // divisible by d → integer result
+      return { a, b, c, d, expected: a * b + c / d };
+    },
     instruction:
-      `Using the Calculator app, compute (847 × 23) + (512 ÷ 16). Then write ONLY the resulting number (digits only, no spaces, no trailing newline) into a new plain-text file at ${ROOT}/answer.txt.`,
+      `Using the Calculator app, compute ({{a}} × {{b}}) + ({{c}} ÷ {{d}}). Then write ONLY the resulting number (digits only, no spaces, no trailing newline) into a new plain-text file at ${ROOT}/answer.txt.`,
     maxSteps: 30,
     setup: [
       { kind: "delete_path", path: `${ROOT}/answer.txt` },
@@ -110,7 +123,7 @@ export const TASKS: EvalTask[] = [
     ],
     postconfig: [{ kind: "osascript", script: 'tell application "TextEdit" to save every document' }],
     verify: [
-      { kind: "file_content", path: `${ROOT}/answer.txt`, equals: "19513", trim: true, description: "(847*23)+(512/16) = 19513" },
+      { kind: "file_content", path: `${ROOT}/answer.txt`, equals: "{{expected}}", trim: true, description: "({{a}}*{{b}})+({{c}}/{{d}}) computed correctly" },
     ],
     teardown: [
       { kind: "close_app", app: "Calculator" },

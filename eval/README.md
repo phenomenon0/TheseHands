@@ -12,11 +12,21 @@ Execution-based, multi-run evaluation for the computer-use loop — modeled on
 - **Per-run loop:** `setup → idempotency pre-check (verify must FAIL) → agent →
   settle → verify → teardown`. The idempotency check guarantees setup didn't
   pre-solve the task.
+- **Partial credit.** Each task's `verify` is a set of weighted checks; the run
+  score is `(Σ weight·passed) / (Σ weight)` ∈ [0,1] — *not* binary. The reward in
+  every trajectory is this dense fractional score (3/4 constraints honored = 0.75),
+  which is a far better training/hill-climbing signal than 0/1. `full-solve` =
+  score === 1.
+- **Seeded parameterization.** A task may define `parameterize(rng)`; each run
+  derives a deterministic seed from `(taskId, run)`, generates fresh values, and
+  substitutes `{{key}}` tokens through the instruction + setup + verify. The agent
+  never sees the same concrete answer twice (no memorization), yet runs are exactly
+  reproducible. The concrete params are recorded in every trajectory.
 - **Multi-run scoring.** Single runs are unreliable (runs diverge early), so
-  every task runs N times and reports **SR ± SD, pass@k, pass^k, and a Wilson
-  95% CI**. Tasks with SD > 0.3 are flagged non-deterministic.
-  - `pass@k` = capability ceiling (≥1 of k succeeds)
-  - `pass^k` = reliability (all k consecutive succeed)
+  every task runs N times and reports **mean score, SR ± SD, pass@k, pass^k, and a
+  Wilson 95% CI**. Tasks with SD > 0.3 are flagged non-deterministic.
+  - `pass@k` = capability ceiling (≥1 of k full-solves)
+  - `pass^k` = reliability (all k consecutive full-solve)
 - **Tasks are hard on purpose** — multi-step, cross-app, perception-requiring,
   with strict checks (no "just open an app"), plus an infeasible task that tests
   refusal vs. hallucination.
@@ -120,14 +130,17 @@ Cross-checked via DeepWiki against `xlang-ai/OSWorld` and
   postconfig (force-save) → verify`. Without it, document tasks read stale
   in-memory edits and false-FAIL. Implemented.
 
-**Roadmap (benchmark-grounded)**
-- **Seeded parameterization** (AndroidWorld `generate_random_params`): randomize
-  filenames/values per run so a trained model can't memorize fixed answers —
-  important for the trace corpus. *Not yet implemented.*
+**Adopted from them (now implemented)**
 - **Fractional partial credit** (OSWorld averages metrics; AndroidWorld returns
-  float [0,1]): richer training/hill-climbing signal than strict AND. *Planned.*
+  float [0,1]): weighted check score in [0,1], the dense reward in every trace. ✅
+- **Seeded parameterization** (AndroidWorld `generate_random_params`): per-run
+  randomized values, reproducible by seed — kills memorization of the corpus. ✅
+
+**Roadmap (benchmark-grounded)**
 - **Stronger isolation** for system-mutating tasks (APFS `tmutil` snapshot vs.
   dir-cleanup teardown). *Planned.*
+- **More parameterized tasks** — currently the calculator task is fully
+  parameterized; extend to the file/CSV tasks (randomized names, departments).
 
 ## Sources
 

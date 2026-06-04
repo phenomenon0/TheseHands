@@ -22,8 +22,11 @@ export interface SuiteReport {
   runsPerTask: number;
   k: number;
   generatedAt: string;
+  /** Macro full-solve rate (score===1, equal task weighting). */
   macroSR: number;
-  byCategory: Record<string, { sr: number; tasks: number }>;
+  /** Macro mean partial-credit score. */
+  macroMeanScore: number;
+  byCategory: Record<string, { sr: number; meanScore: number; tasks: number }>;
   tasks: TaskReport[];
 }
 
@@ -33,8 +36,8 @@ export function buildReport(
 ): SuiteReport {
   const tasks: TaskReport[] = results.map((r) => {
     const valid = r.records.filter((rec) => !rec.invalid);
-    const outcomes = valid.map((rec) => rec.pass);
-    const metrics = taskMetrics(outcomes, meta.k);
+    const scores = valid.map((rec) => rec.score);
+    const metrics = taskMetrics(scores, meta.k);
     const avgSteps = valid.length ? valid.reduce((a, b) => a + b.steps, 0) / valid.length : 0;
     const totalTokens = r.records.reduce(
       (a, b) => a + b.usage.inputTokens + b.usage.outputTokens,
@@ -52,16 +55,23 @@ export function buildReport(
   });
 
   const macroSR = tasks.length ? tasks.reduce((a, b) => a + b.metrics.sr, 0) / tasks.length : 0;
+  const macroMeanScore = tasks.length
+    ? tasks.reduce((a, b) => a + b.metrics.meanScore, 0) / tasks.length
+    : 0;
 
-  const byCategory: Record<string, { sr: number; tasks: number }> = {};
+  const byCategory: Record<string, { sr: number; meanScore: number; tasks: number }> = {};
   for (const t of tasks) {
-    const c = (byCategory[t.category] ??= { sr: 0, tasks: 0 });
+    const c = (byCategory[t.category] ??= { sr: 0, meanScore: 0, tasks: 0 });
     c.sr += t.metrics.sr;
+    c.meanScore += t.metrics.meanScore;
     c.tasks += 1;
   }
-  for (const c of Object.values(byCategory)) c.sr /= c.tasks;
+  for (const c of Object.values(byCategory)) {
+    c.sr /= c.tasks;
+    c.meanScore /= c.tasks;
+  }
 
-  return { ...meta, macroSR, byCategory, tasks };
+  return { ...meta, macroSR, macroMeanScore, byCategory, tasks };
 }
 
 export function renderMarkdown(report: SuiteReport): string {
@@ -70,25 +80,27 @@ export function renderMarkdown(report: SuiteReport): string {
   L.push("");
   L.push(`- generated: ${report.generatedAt}`);
   L.push(`- runs/task: **${report.runsPerTask}**, k=${report.k}`);
-  L.push(`- **macro success rate: ${pct(report.macroSR)}** over ${report.tasks.length} tasks`);
+  L.push(
+    `- **mean score: ${pct(report.macroMeanScore)}** (partial credit) · **full-solve rate: ${pct(report.macroSR)}** over ${report.tasks.length} tasks`,
+  );
   L.push("");
   L.push("## By category");
   L.push("");
-  L.push("| category | tasks | SR |");
-  L.push("|---|--:|--:|");
+  L.push("| category | tasks | mean score | full-solve |");
+  L.push("|---|--:|--:|--:|");
   for (const [cat, v] of Object.entries(report.byCategory)) {
-    L.push(`| ${cat} | ${v.tasks} | ${pct(v.sr)} |`);
+    L.push(`| ${cat} | ${v.tasks} | ${pct(v.meanScore)} | ${pct(v.sr)} |`);
   }
   L.push("");
   L.push("## Per task");
   L.push("");
-  L.push("| task | diff | SR | ±SD | pass@k | pass^k | 95% CI | steps | flaky |");
-  L.push("|---|--:|--:|--:|--:|--:|---|--:|:-:|");
+  L.push("| task | diff | mean score | ±SD | full-solve | pass@k | pass^k | 95% CI | steps | flaky |");
+  L.push("|---|--:|--:|--:|--:|--:|--:|---|--:|:-:|");
   for (const t of report.tasks) {
     const m = t.metrics;
     const ci = `${pct(m.ci95[0])}–${pct(m.ci95[1])}`;
     L.push(
-      `| ${t.id} | ${t.difficulty} | ${pct(m.sr)} (${m.nSuccess}/${m.nRuns}) | ${m.sd.toFixed(2)} | ${pct(m.passAtK)} | ${pct(m.passPowK)} | ${ci} | ${t.avgSteps.toFixed(1)} | ${m.flaky ? "⚠️" : ""} |`,
+      `| ${t.id} | ${t.difficulty} | ${pct(m.meanScore)} | ${m.sd.toFixed(2)} | ${pct(m.sr)} (${m.nSuccess}/${m.nRuns}) | ${pct(m.passAtK)} | ${pct(m.passPowK)} | ${ci} | ${t.avgSteps.toFixed(1)} | ${m.flaky ? "⚠️" : ""} |`,
     );
   }
   const flaky = report.tasks.filter((t) => t.metrics.flaky);
