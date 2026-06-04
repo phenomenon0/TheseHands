@@ -10,7 +10,7 @@
 
 import type { NativeAdapter } from "@thesehands/native-adapter/types";
 import { getNativeAdapter } from "@thesehands/native-adapter";
-import { NATIVE_TOOLS, NATIVE_TOOLS_BY_NAME } from "@thesehands/bridge/native-tools";
+import { NATIVE_TOOLS, NATIVE_TOOLS_BY_NAME, renderTreeCompact } from "@thesehands/bridge/native-tools";
 
 import { SYSTEM_PROMPT, formatObservation } from "./prompt.js";
 import type { ModelClient, ToolSpec, Turn, ToolCall } from "./llm.js";
@@ -115,7 +115,7 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
   if (opts.seedObservation !== false) {
     try {
       const tree = await adapter.getTree();
-      firstUser += `\n\n${formatObservation(JSON.stringify(tree))}`;
+      firstUser += `\n\n${formatObservation(renderTreeCompact(tree as never))}`;
     } catch {
       /* tree may be unavailable (no focused window / no permission) — proceed */
     }
@@ -126,7 +126,7 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
   try {
     while (steps < maxSteps) {
       const mt0 = monotonicMs();
-      const completion = await opts.model.complete(SYSTEM_PROMPT, turns, TOOL_SPECS);
+      const completion = await opts.model.complete(SYSTEM_PROMPT, pruneTurns(turns), TOOL_SPECS);
       modelMs += monotonicMs() - mt0;
       usage.inputTokens += completion.usage?.inputTokens ?? 0;
       usage.outputTokens += completion.usage?.outputTokens ?? 0;
@@ -232,7 +232,30 @@ function monotonicMs(): number {
 }
 
 /** Tools that ARE observations — no need to ping back a snapshot after them. */
-const OBSERVE_TOOLS = new Set(["native_tree", "native_locate", "native_screen_grab"]);
+const OBSERVE_TOOLS = new Set(["native_tree", "native_locate", "native_screen_grab", "native_menu"]);
+
+/**
+ * Trim context sent to the model: observation tool-results (trees, locate dumps,
+ * menus) are large and go STALE quickly. Keep the most recent few verbatim and
+ * stub the older ones — the model only needs current state, and this stops the
+ * prompt (and per-call latency) from growing every step. The full transcript is
+ * still recorded in the trace; only what's SENT is pruned.
+ */
+function pruneTurns(turns: Turn[], keepLastObs = 2): Turn[] {
+  const obsIdx: number[] = [];
+  for (let i = 0; i < turns.length; i++) {
+    const t = turns[i]!;
+    if (t.role === "tool" && OBSERVE_TOOLS.has(t.toolName)) obsIdx.push(i);
+  }
+  if (obsIdx.length <= keepLastObs) return turns;
+  const keep = new Set(obsIdx.slice(-keepLastObs));
+  return turns.map((t, i) => {
+    if (t.role === "tool" && OBSERVE_TOOLS.has(t.toolName) && !keep.has(i)) {
+      return { ...t, content: "[earlier observation omitted to save context — re-observe if needed]" };
+    }
+    return t;
+  });
+}
 
 /** Roles worth surfacing as "what can I act on now" after a state change. */
 const ACTIONABLE_ROLES = new Set([

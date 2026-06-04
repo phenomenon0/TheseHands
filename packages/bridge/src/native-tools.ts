@@ -65,7 +65,41 @@ function summarizeTree(node: { handle: NodeHandle; children: unknown[] }): strin
     for (const c of n.children ?? []) walk(c as { children?: unknown[] });
   };
   walk(node);
-  return `Read accessibility tree: ${count} node(s), root = ${node.handle.role ?? "?"} "${node.handle.name ?? ""}".`;
+  return `${count} node(s), root = ${node.handle.role ?? "?"} "${node.handle.name ?? ""}".`;
+}
+
+interface TreeNodeLike {
+  handle: { id: string; role?: string; name?: string };
+  children?: TreeNodeLike[];
+}
+
+/** Roles worth showing even without a name (they're actionable). */
+const TREE_KEEP_ROLES = new Set([
+  "AXButton", "AXTextField", "AXTextArea", "AXSecureTextField", "AXMenuItem",
+  "AXMenuBarItem", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXComboBox",
+  "AXSheet", "AXDialog", "AXTabGroup", "AXLink", "AXSlider", "AXDisclosureTriangle",
+]);
+
+/**
+ * Render the a11y tree as compact, indented TEXT — only named or actionable
+ * nodes, capped. Far fewer tokens than JSON, and the model can actually read it
+ * (the old count-only summary was useless and forced extra locate calls).
+ */
+export function renderTreeCompact(node: TreeNodeLike, cap = 70): string {
+  const lines: string[] = [];
+  const walk = (n: TreeNodeLike, depth: number): void => {
+    if (lines.length >= cap) return;
+    const role = n.handle.role ?? "";
+    const name = (n.handle.name ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const show = Boolean(role) && (name.length > 0 || TREE_KEEP_ROLES.has(role));
+    if (show) {
+      lines.push(`${"  ".repeat(Math.min(depth, 8))}${role}${name ? ` "${name}"` : ""} #${n.handle.id}`);
+    }
+    for (const c of n.children ?? []) walk(c, show ? depth + 1 : depth);
+  };
+  walk(node, 0);
+  if (lines.length === 0) return "(no readable elements — the window may be empty or out-of-process)";
+  return lines.join("\n") + (lines.length >= cap ? "\n…(truncated; native_locate to find more)" : "");
 }
 
 export const NATIVE_TOOLS: NativeTool[] = [
@@ -81,7 +115,8 @@ export const NATIVE_TOOLS: NativeTool[] = [
     async run(adapter, args) {
       const handle = args.handle ? asHandle(args.handle) : undefined;
       const tree = await adapter.getTree(handle);
-      return { message: summarizeTree(tree as never), data: tree };
+      const compact = renderTreeCompact(tree as unknown as TreeNodeLike);
+      return { message: `Screen (${summarizeTree(tree as never)})\n${compact}`, data: tree };
     },
   },
   {
