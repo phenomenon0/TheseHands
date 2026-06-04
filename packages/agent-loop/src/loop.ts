@@ -36,6 +36,14 @@ export interface RunResult {
   error?: string;
   usage: { inputTokens: number; outputTokens: number };
   durationMs: number;
+  /** The system prompt used — recorded for training reproducibility. */
+  system: string;
+  /**
+   * The full conversation transcript exactly as fed to / produced by the model:
+   * observations (user turns + tool results), assistant reasoning + tool calls.
+   * This IS the trajectory — a complete SFT/RL sample once a reward is attached.
+   */
+  transcript: Turn[];
 }
 
 const FINISH_TOOL: ToolSpec = {
@@ -147,6 +155,8 @@ export async function runTask(opts: RunTaskOptions): Promise<RunResult> {
       claimedSuccess,
       usage,
       durationMs: monotonicMs() - startedAt,
+      system: SYSTEM_PROMPT,
+      transcript: [...turns],
     };
   }
 }

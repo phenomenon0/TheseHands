@@ -24,6 +24,7 @@ screen.png
 
 # eval run artifacts
 eval/reports/
+eval/traces/
 
 # env
 .env

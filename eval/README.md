@@ -37,6 +37,43 @@ bun run eval --task csv-filter-sort-extract --runs 10 --k 3
 
 Reports (markdown + JSON) are written to `eval/reports/`.
 
+## Trajectory traces (for training)
+
+Every run writes a complete, **reward-labeled** episode to
+`eval/traces/traces-<stamp>.jsonl` (one trajectory per line). Each trajectory is
+a self-contained training sample:
+
+```jsonc
+{
+  "schema": "thesehands.trajectory/v1",
+  "taskId": "csv-filter-sort-extract",
+  "reward": 1,                 // 1 if the REAL end state passed verification, else 0
+  "pass": true,
+  "agentStatus": "finished",
+  "steps": 7,
+  "system": "You are an autonomous agent operating a real macOS desktop…",
+  "transcript": [              // exactly what the model saw + produced
+    { "role": "user",      "text": "TASK: … \n\nCurrent screen (accessibility tree…)" },
+    { "role": "assistant", "text": "I'll open the file…", "toolCalls": [ { "name": "native_locate", "args": {…} } ] },
+    { "role": "tool",      "toolName": "native_locate", "content": "Located 3 element(s)…" },
+    … // observation → reasoning → action → result, looping
+  ],
+  "actions": [ … ],            // executed tool calls (convenience)
+  "checks":  [ … ],            // per-check verification detail — where the reward came from
+  "usage": { "inputTokens": …, "outputTokens": … },
+  "durationMs": …, "timestamp": "…"
+}
+```
+
+Use it directly:
+- **SFT / behavior cloning** — filter `reward == 1`, train on the assistant turns.
+- **Reward modeling / RL / DPO** — pair good vs. bad episodes of the same task.
+- `flattenForSFT(traj)` exports provider-neutral `messages` for a chat-format dataset.
+
+The transcript records what the model *actually saw* (tool results are clipped to
+the same budget fed to the model), so the input distribution matches inference.
+Disable with `--no-traces`; relocate with `--traces-dir <path>`.
+
 ## Tasks
 
 | id | category | diff | verification |

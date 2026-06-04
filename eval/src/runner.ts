@@ -14,6 +14,7 @@ import { runTask, type ModelClient, type RunResult } from "@thesehands/agent-loo
 
 import type { EvalTask } from "./schema.js";
 import { runMutations, verifyAll, type CheckResult } from "./steps.js";
+import { buildTrajectory, type Trajectory } from "./traces.js";
 
 export interface RunRecord {
   run: number;
@@ -41,7 +42,11 @@ export interface RunnerOptions {
   adapter?: NativeAdapter;
   settleMs?: number;
   onEvent?: (msg: string) => void;
+  /** Called once per run with the full reward-labeled trajectory (for traces). */
+  onTrajectory?: (t: Trajectory) => void;
 }
+
+const nowIso = (): string => new Date().toISOString();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,16 +75,35 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
     }
 
     log(`  run ${i}: agent`);
+    const model = resolveModel();
     let result: RunResult;
+    let record: RunRecord;
     try {
       result = await runTask({
         instruction: task.instruction,
-        model: resolveModel(),
+        model,
         adapter,
         maxSteps: task.maxSteps ?? 20,
       });
+      await sleep(settleMs);
+      const { pass, checks } = await verifyAll(task.verify, {
+        claimedInfeasible: result.status === "impossible",
+      });
+      record = {
+        run: i,
+        pass,
+        agentStatus: result.status,
+        steps: result.steps,
+        durationMs: result.durationMs,
+        usage: result.usage,
+        checks,
+        claimedSuccess: result.claimedSuccess,
+        error: result.error,
+      };
+      log(`  run ${i}: ${pass ? "PASS" : "FAIL"} (agent ${result.status}, ${result.steps} steps)`);
     } catch (err) {
-      records.push({
+      result = errorResult(err);
+      record = {
         run: i,
         pass: false,
         agentStatus: "error",
@@ -89,34 +113,35 @@ export async function runTaskSuite(opts: RunnerOptions): Promise<TaskRunResult> 
         checks: [],
         claimedSuccess: false,
         error: err instanceof Error ? err.message : String(err),
-      });
-      await runMutations(task.teardown);
-      continue;
+      };
+      log(`  run ${i}: ERROR (${record.error})`);
     }
 
-    await sleep(settleMs);
-
-    const { pass, checks } = await verifyAll(task.verify, {
-      claimedInfeasible: result.status === "impossible",
-    });
-
-    records.push({
-      run: i,
-      pass,
-      agentStatus: result.status,
-      steps: result.steps,
-      durationMs: result.durationMs,
-      usage: result.usage,
-      checks,
-      claimedSuccess: result.claimedSuccess,
-      error: result.error,
-    });
-    log(`  run ${i}: ${pass ? "PASS" : "FAIL"} (agent ${result.status}, ${result.steps} steps)`);
+    records.push(record);
+    opts.onTrajectory?.(
+      buildTrajectory({ task, run: i, model: model.model, result, record, timestamp: nowIso() }),
+    );
 
     await runMutations(task.teardown);
   }
 
   return { task, records };
+}
+
+/** A minimal RunResult for the hard-error path (no transcript captured). */
+function errorResult(err: unknown): RunResult {
+  return {
+    status: "error",
+    steps: 0,
+    actions: [],
+    answer: "",
+    claimedSuccess: false,
+    error: err instanceof Error ? err.message : String(err),
+    usage: { inputTokens: 0, outputTokens: 0 },
+    durationMs: 0,
+    system: "",
+    transcript: [],
+  };
 }
 
 function invalidRecord(run: number, reason: string): RunRecord {

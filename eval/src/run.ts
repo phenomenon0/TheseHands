@@ -18,6 +18,7 @@ import { createModelClient, modelFromEnv, type ModelClient } from "@thesehands/a
 
 import { runTaskSuite, type TaskRunResult } from "./runner.js";
 import { buildReport, renderMarkdown } from "./report.js";
+import { TraceWriter } from "./traces.js";
 import { OracleModel } from "./oracle.js";
 import { TASKS } from "../tasks/tasks.js";
 import { ORACLE_SCRIPTS } from "../tasks/oracles.js";
@@ -30,10 +31,19 @@ interface Flags {
   model?: string;
   out: string;
   k: number;
+  traces: boolean;
+  tracesDir: string;
 }
 
 function parse(argv: string[]): Flags {
-  const f: Flags = { runs: 5, oracle: false, out: "eval/reports", k: 3 };
+  const f: Flags = {
+    runs: 5,
+    oracle: false,
+    out: "eval/reports",
+    k: 3,
+    traces: true,
+    tracesDir: "eval/traces",
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--oracle") f.oracle = true;
@@ -43,6 +53,8 @@ function parse(argv: string[]): Flags {
     else if (a === "--model") f.model = argv[++i];
     else if (a === "--out") f.out = argv[++i]!;
     else if (a === "--k") f.k = Number(argv[++i]);
+    else if (a === "--no-traces") f.traces = false;
+    else if (a === "--traces-dir") f.tracesDir = argv[++i]!;
   }
   return f;
 }
@@ -79,6 +91,9 @@ async function main(): Promise<number> {
     console.warn(`⚠️  adapter platform is '${adapter.platform}', these tasks target macOS.`);
   }
 
+  const startStamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const traceWriter = f.traces ? new TraceWriter(f.tracesDir, startStamp) : null;
+
   const results: TaskRunResult[] = [];
   for (const task of tasks) {
     console.log(`\n▶ ${task.id} [${task.category}, diff ${task.difficulty}]`);
@@ -92,8 +107,14 @@ async function main(): Promise<number> {
       runs: f.runs,
       adapter,
       onEvent: (m) => console.log(m),
+      onTrajectory: traceWriter ? (t) => traceWriter.write(t) : undefined,
     });
     results.push(res);
+  }
+
+  if (traceWriter) {
+    await traceWriter.close();
+    console.log(`\ntraces → ${traceWriter.path} (${traceWriter.written} trajectories)`);
   }
 
   const report = buildReport(results, {
