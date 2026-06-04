@@ -144,6 +144,34 @@ export const NATIVE_TOOLS: NativeTool[] = [
     },
   },
   {
+    name: "native_type_into",
+    description:
+      "Find a field by name/role and type text into it RELIABLY (sets the field's value via accessibility — no focus guessing). Prefer this over native_type for entering text into a specific field, e.g. role 'AXTextArea' for a TextEdit document or 'AXTextField' for an input.",
+    parameters: {
+      type: "object",
+      properties: {
+        role: { type: "string", description: "Role of the field, e.g. 'AXTextArea', 'AXTextField'." },
+        name: { type: "string", description: "Optional accessible name to disambiguate." },
+        app: { type: "string", description: "Optional app hint." },
+        text: { type: "string", description: "Text to set." },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const handles = await adapter.locate({
+        role: args.role as string | undefined,
+        name: args.name as string | undefined,
+        app: args.app as string | undefined,
+        limit: 1,
+      });
+      const target = handles[0];
+      if (!target) throw new Error(`no element matched role=${args.role ?? "*"} name=${args.name ?? "*"}`);
+      await adapter.typeText(target, String(args.text ?? ""));
+      return { message: `Typed ${String(args.text ?? "").length} char(s) into ${target.role ?? "?"} "${target.name ?? ""}".`, data: target };
+    },
+  },
+  {
     name: "native_key",
     description:
       "Send a key or key combo to the focused widget. Accepts chars ('a'), keysyms ('Return', 'Tab', 'Escape', 'F10'), or combos ('Ctrl+l', 'Alt+F10').",

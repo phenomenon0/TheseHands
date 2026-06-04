@@ -204,35 +204,65 @@ func locate(query: [String: Any]) -> HelperResponse {
     let roleFilter = query["role"] as? String
     let appFilter = query["app"] as? String
     let limit = (query["limit"] as? Int) ?? 100
+    // BOUND the walk so a sparse match can't trigger a full-tree scan (the cause
+    // of multi-second locates). Stop after maxNodes visited or maxDepth deep, and
+    // return partial results. Callers can override per query.
+    let maxNodes = (query["max_nodes"] as? Int) ?? 4000
+    let maxDepth = (query["max_depth"] as? Int) ?? 40
 
-    let apps = runningApps(matching: appFilter)
+    // SCOPE: with no explicit app filter, search ONLY the frontmost app — not
+    // every running app. Searching all apps is slow AND unsafe (it can match /
+    // act on a field in a background app). Acting on the app in front matches
+    // intent; callers pass `app` to target a specific one.
+    let apps: [NSRunningApplication]
+    if let af = appFilter, !af.isEmpty {
+        apps = runningApps(matching: af)
+    } else if let front = NSWorkspace.shared.frontmostApplication {
+        apps = [front]
+    } else {
+        apps = []
+    }
     if apps.isEmpty {
-        return .failure("no running app matched \(appFilter ?? "<all>")")
+        return .failure("no running app matched \(appFilter ?? "<frontmost>")")
     }
 
     var results: [NodeHandle] = []
-    for app in apps {
+    var visited = 0
+    outer: for app in apps {
         let pid = app.processIdentifier
         let root = appElement(for: pid)
         var stack: [(AXUIElement, [Int])] = [(root, [])]
         while !stack.isEmpty, results.count < limit {
+            if visited >= maxNodes { break }
+            visited += 1
             let (el, pathSoFar) = stack.removeLast()
-            let role = axString(el, kAXRoleAttribute)
-            let name = axString(el, kAXTitleAttribute)
-                ?? axString(el, kAXDescriptionAttribute)
-            let roleOK = roleFilter.map { $0.caseInsensitiveCompare(role ?? "") == .orderedSame } ?? true
-            let nameOK = nameFilter.map { (name ?? "").lowercased().contains($0) } ?? true
+            // Read attributes LAZILY — only fetch what a filter actually needs.
+            let roleOK: Bool
+            if let rf = roleFilter {
+                roleOK = rf.caseInsensitiveCompare(axString(el, kAXRoleAttribute) ?? "") == .orderedSame
+            } else {
+                roleOK = true
+            }
+            var nameOK = true
+            if roleOK, let nf = nameFilter {
+                let name = axString(el, kAXTitleAttribute) ?? axString(el, kAXDescriptionAttribute)
+                nameOK = (name ?? "").lowercased().contains(nf)
+            }
             if roleOK && nameOK && pathSoFar.count > 0 {
                 // skip the root app element itself unless the caller asked for it
                 results.append(makeHandle(for: el, pid: pid, indexPath: pathSoFar))
-                if results.count >= limit { break }
+                if results.count >= limit { break outer }
             }
-            let children = axChildren(el)
-            // Depth-first walk; push in reverse so index 0 processes first.
-            for (i, child) in children.enumerated().reversed() {
-                stack.append((child, pathSoFar + [i]))
+            // Bound depth; deep subtrees explode the node count for little gain.
+            if pathSoFar.count < maxDepth {
+                let children = axChildren(el)
+                // Depth-first walk; push in reverse so index 0 processes first.
+                for (i, child) in children.enumerated().reversed() {
+                    stack.append((child, pathSoFar + [i]))
+                }
             }
         }
+        if visited >= maxNodes { break }
     }
 
     return .success(.array(results.map { $0.toJSON() }))
