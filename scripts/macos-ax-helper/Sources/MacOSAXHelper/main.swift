@@ -199,11 +199,29 @@ func runningApps(matching query: String?) -> [NSRunningApplication] {
 
 /// Resolve which app an op should act on: the explicit `app` target if given
 /// (so the user's other apps can't contaminate the agent), else the frontmost.
+/// When several processes match the name (e.g. a lingering windowless instance
+/// plus the live one), pick the one whose AX tree actually has windows — picking
+/// `.first` blindly can grab an empty zombie.
 func resolveTargetApp(_ params: [String: Any]) -> NSRunningApplication? {
-    if let app = params["app"] as? String, !app.isEmpty {
-        return runningApps(matching: app).first
+    guard let app = params["app"] as? String, !app.isEmpty else {
+        return NSWorkspace.shared.frontmostApplication
     }
-    return NSWorkspace.shared.frontmostApplication
+    let q = app.lowercased()
+    // If the requested app IS the frontmost one (the usual case — the agent just
+    // opened/raised it), that's the live instance: use it. This avoids resolving
+    // by name to a lingering windowless duplicate process.
+    if let front = NSWorkspace.shared.frontmostApplication,
+       (front.localizedName?.lowercased().contains(q) ?? false)
+        || (front.bundleIdentifier?.lowercased().contains(q) ?? false) {
+        return front
+    }
+    // Otherwise the app isn't frontmost (the user stole focus) — find a matching
+    // instance that actually has windows.
+    let matches = runningApps(matching: app)
+    for m in matches where !axChildren(appElement(for: m.processIdentifier)).isEmpty {
+        return m
+    }
+    return matches.first
 }
 
 // MARK: - Locate
