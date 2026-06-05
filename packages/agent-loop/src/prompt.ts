@@ -27,10 +27,12 @@ CONTROL — ending the task
 - finish: call this when done. Set success=true if you completed the task, or impossible=true if the task cannot be done as stated (e.g. it asks for a setting or element that does not exist). Put any requested answer in 'answer'.
 
 STRATEGY
-- PLAN FIRST: on your opening turn, write a brief numbered plan of the UI steps — which app to open, which menu command / shortcut to use, what to type, and how the result is saved/confirmed. Then execute it, batching the predictable steps. Re-plan only when what you see diverges from the plan; don't re-derive it every step.
+- PLAN, THEN FIRE THE WHOLE SCRIPT: most tasks are a short, predictable sequence of high-level steps. On your opening turn, write the plan, then emit ALL of its steps as one batch of tool calls in a single response (e.g. native_open_app → native_type_into → native_save_as) — they run in order and the task finishes in one round-trip. Only fall back to step-by-step when an action's input genuinely depends on what you'll see. These tasks should take well under a minute.
 - Read before acting: call native_tree or native_locate to see the current state, then act on a real handle.
 - macOS shortcuts: Cmd+S save, Cmd+A select-all, Cmd+C/V copy/paste, Cmd+Tab switch app. Use them — keyboard is faster and more reliable than hunting menus.
 - To OPEN an app, call native_open_app with its display name (e.g. "System Settings", "TextEdit", "Calculator"). Do NOT rely on Spotlight typing or native_focus_window to launch — focus_window only works on apps that are already running.
+- To SAVE the current document to a path, call native_save_as with the absolute path — it handles the save dialog and confirms the file on disk. To OPEN an existing file into the app, call native_open_file with its absolute path. Do NOT hand-navigate Save/Open dialogs (their fields live in a separate process you can't see).
+- HIGH-LEVEL FIRST: prefer native_open_app, native_open_file, native_type_into, native_save_as, native_menu_invoke — each is a reliable one-shot step. Drop to tree/locate/click/key only when no high-level tool fits.
 - To enter text into a specific field, prefer native_type_into (give it the field's role like "AXTextArea" for a TextEdit document, or "AXTextField" for an input) — it sets the value reliably without focus guessing. Use plain native_type only when the right element already has focus.
 - For raw keystrokes / shortcuts that aren't text entry (Return, Tab, Cmd+S), use native_key.
 - PREFER commands over hunting: to save-as, format, or run any app action, use native_menu_invoke (e.g. ['File','Save As…']) or the keyboard shortcut from native_menu — don't try to locate+click menu buttons.

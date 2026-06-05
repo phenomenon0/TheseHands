@@ -13,6 +13,9 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 
 import type {
   NativeAdapter,
@@ -24,6 +27,56 @@ import type {
 
 const execFileAsync = promisify(execFile);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function expandPath(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return path.join(homedir(), p.slice(2));
+  return path.resolve(p);
+}
+
+/** Wait up to `ms` for a file to appear (cross-process Save-panel confirmation). */
+async function waitForFile(target: string, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (existsSync(target)) return true;
+    await sleep(120);
+  }
+  return existsSync(target);
+}
+
+/** Drive the frontmost UI (incl. out-of-process Save/Open panels) via System
+ *  Events — more reliable for dialogs than CGEvent. */
+async function sysKeystroke(text: string): Promise<void> {
+  await execFileAsync("/usr/bin/osascript", [
+    "-e",
+    `tell application "System Events" to keystroke ${JSON.stringify(text)}`,
+  ]);
+}
+async function sysKey(combo: { key: string; cmd?: boolean; shift?: boolean; opt?: boolean }): Promise<void> {
+  const mods: string[] = [];
+  if (combo.cmd) mods.push("command down");
+  if (combo.shift) mods.push("shift down");
+  if (combo.opt) mods.push("option down");
+  const using = mods.length ? ` using {${mods.join(", ")}}` : "";
+  await execFileAsync("/usr/bin/osascript", [
+    "-e",
+    `tell application "System Events" to keystroke ${JSON.stringify(combo.key)}${using}`,
+  ]);
+}
+async function sysReturn(): Promise<void> {
+  await execFileAsync("/usr/bin/osascript", ["-e", 'tell application "System Events" to key code 36']);
+}
+async function frontmostAppName(): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync("/usr/bin/osascript", [
+      "-e",
+      'tell application "System Events" to return name of first application process whose frontmost is true',
+    ]);
+    return stdout.trim();
+  } catch {
+    return "";
+  }
+}
 
 export interface NativeToolResult {
   message: string;
@@ -324,6 +377,98 @@ export const NATIVE_TOOLS: NativeTool[] = [
             message: `Launched "${name}", but "${front}" is still frontmost — another app (e.g. a fullscreen window/game) is holding focus. It must be closed or dismissed before "${name}" can be driven.`,
             data: { frontmost: front, blocked: true },
           };
+    },
+  },
+  {
+    name: "native_save_as",
+    description:
+      "Save the CURRENT document to an exact absolute file path in ONE step. Drives the Save dialog by keyboard and CONFIRMS the file landed on disk — use this instead of Cmd+S + hunting the panel (the panel is a separate process you can't see in the tree). The document's app must be frontmost. For a PLAIN-TEXT file, first run native_menu_invoke ['Format','Make Plain Text'] so it isn't saved as RTF.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string", description: "Absolute path, e.g. /Users/me/Desktop/out/app.conf" } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    async run(_adapter, args) {
+      const target = expandPath(String(args.path ?? ""));
+      if (!path.isAbsolute(target)) throw new Error("native_save_as needs an absolute path");
+      // Reliable path: ask the FRONT app to save its document directly (no
+      // out-of-process dialog to fight). Works for scriptable doc apps (TextEdit,
+      // Pages, …) and lands the exact content on disk.
+      const front = await frontmostAppName();
+      if (front) {
+        await execFileAsync("/usr/bin/osascript", [
+          "-e",
+          `tell application ${JSON.stringify(front)} to save document 1 in POSIX file ${JSON.stringify(target)}`,
+        ]).catch(() => {});
+        if (await waitForFile(target, 2500)) {
+          return { message: `Saved to ${target} via ${front} (confirmed on disk).`, data: { saved: true, path: target, via: "app-save" } };
+        }
+      }
+      // Fallback: drive the Save panel by System Events keystrokes.
+      const dir = path.dirname(target);
+      const base = path.basename(target);
+      await sysKey({ key: "s", cmd: true });
+      await sleep(1000);
+      await sysKey({ key: "a", cmd: true });
+      await sleep(150);
+      await sysKeystroke(base);
+      await sleep(300);
+      await sysKey({ key: "g", cmd: true, shift: true });
+      await sleep(650);
+      await sysKeystroke(dir);
+      await sleep(300);
+      await sysReturn();
+      await sleep(650);
+      await sysReturn();
+      await sleep(400);
+      await sysReturn(); // dismiss any keep-format/replace sheet
+      if (await waitForFile(target, 2500)) {
+        return { message: `Saved to ${target} (confirmed on disk).`, data: { saved: true, path: target, via: "dialog" } };
+      }
+      return {
+        message: `Save did NOT reach ${target} (file not on disk). The document may not be frontmost, or the app isn't a standard document app.`,
+        data: { saved: false },
+      };
+    },
+  },
+  {
+    name: "native_open_file",
+    description:
+      "Open an EXISTING file (by absolute path) into the current app via the Open dialog, in one step. Drives the out-of-process Open panel by keyboard. The app must be frontmost; after this, native_tree to read the loaded content.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string", description: "Absolute path of the file to open." } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    async run(adapter, args) {
+      const target = expandPath(String(args.path ?? ""));
+      if (!existsSync(target)) throw new Error(`native_open_file: ${target} does not exist`);
+      // Reliable: ask the front app to open the file directly (no dialog).
+      const front = await frontmostAppName();
+      if (front) {
+        const r = await execFileAsync("/usr/bin/osascript", [
+          "-e",
+          `tell application ${JSON.stringify(front)} to open POSIX file ${JSON.stringify(target)}`,
+        ]).then(() => true).catch(() => false);
+        if (r) {
+          await sleep(500);
+          return { message: `Opened ${target} in ${front}. Read native_tree to see the content.`, data: { path: target, via: "app-open" } };
+        }
+      }
+      // Fallback: drive the Open panel by System Events keystrokes.
+      await sysKey({ key: "o", cmd: true });
+      await sleep(900);
+      await sysKey({ key: "g", cmd: true, shift: true });
+      await sleep(650);
+      await sysKeystroke(target);
+      await sleep(300);
+      await sysReturn();
+      await sleep(650);
+      await sysReturn();
+      await sleep(500);
+      return { message: `Requested open of ${target}. Read native_tree to see the loaded content.`, data: { path: target } };
     },
   },
   {
