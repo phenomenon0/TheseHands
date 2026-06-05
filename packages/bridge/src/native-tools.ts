@@ -44,25 +44,9 @@ async function waitForFile(target: string, ms: number): Promise<boolean> {
   return existsSync(target);
 }
 
-/** Drive the frontmost UI (incl. out-of-process Save/Open panels) via System
- *  Events — more reliable for dialogs than CGEvent. */
-async function sysKeystroke(text: string): Promise<void> {
-  await execFileAsync("/usr/bin/osascript", [
-    "-e",
-    `tell application "System Events" to keystroke ${JSON.stringify(text)}`,
-  ]);
-}
-async function sysKey(combo: { key: string; cmd?: boolean; shift?: boolean; opt?: boolean }): Promise<void> {
-  const mods: string[] = [];
-  if (combo.cmd) mods.push("command down");
-  if (combo.shift) mods.push("shift down");
-  if (combo.opt) mods.push("option down");
-  const using = mods.length ? ` using {${mods.join(", ")}}` : "";
-  await execFileAsync("/usr/bin/osascript", [
-    "-e",
-    `tell application "System Events" to keystroke ${JSON.stringify(combo.key)}${using}`,
-  ]);
-}
+/** Press Return on the frontmost dialog (used to dismiss a save-error sheet).
+ *  We do NOT keystroke arbitrary text via System Events — on a shared desktop
+ *  that leaks into whatever window is frontmost. */
 async function sysReturn(): Promise<void> {
   await execFileAsync("/usr/bin/osascript", ["-e", 'tell application "System Events" to key code 36']);
 }
@@ -412,29 +396,14 @@ export const NATIVE_TOOLS: NativeTool[] = [
         await sysReturn().catch(() => {});
         await sleep(200);
       }
-      // Fallback: drive the Save panel by System Events keystrokes.
-      const dir = path.dirname(target);
-      const base = path.basename(target);
-      await sysKey({ key: "s", cmd: true });
-      await sleep(1000);
-      await sysKey({ key: "a", cmd: true });
-      await sleep(150);
-      await sysKeystroke(base);
-      await sleep(300);
-      await sysKey({ key: "g", cmd: true, shift: true });
-      await sleep(650);
-      await sysKeystroke(dir);
-      await sleep(300);
-      await sysReturn();
-      await sleep(650);
-      await sysReturn();
-      await sleep(400);
-      await sysReturn(); // dismiss any keep-format/replace sheet
-      if (await waitForFile(target, 2500)) {
-        return { message: `Saved to ${target} (confirmed on disk).`, data: { saved: true, path: target, via: "dialog" } };
-      }
+      // NOTE: we deliberately do NOT fall back to keystroke-driving the Save
+      // panel. Global keystrokes go to whatever window is frontmost — on a live
+      // shared desktop they leak into the user's window, not the (out-of-process)
+      // panel. Report the failure instead; the usual cause is a sandboxed app
+      // (e.g. TextEdit) denied write access to the target path (grant it Full
+      // Disk Access, or run in an isolated sandbox — Tier B).
       return {
-        message: `Save did NOT reach ${target} (file not on disk). The document may not be frontmost, or the app isn't a standard document app.`,
+        message: `Could not save to ${target} (not on disk). The app likely lacks permission to write there — it may be sandboxed (a macOS TCC/sandbox limit, not something I can force). Try a path the app can write, or run in the isolated sandbox.`,
         data: { saved: false },
       };
     },
@@ -464,18 +433,10 @@ export const NATIVE_TOOLS: NativeTool[] = [
           return { message: `Opened ${target} in ${front}. Read native_tree to see the content.`, data: { path: target, via: "app-open" } };
         }
       }
-      // Fallback: drive the Open panel by System Events keystrokes.
-      await sysKey({ key: "o", cmd: true });
-      await sleep(900);
-      await sysKey({ key: "g", cmd: true, shift: true });
-      await sleep(650);
-      await sysKeystroke(target);
-      await sleep(300);
-      await sysReturn();
-      await sleep(650);
-      await sysReturn();
-      await sleep(500);
-      return { message: `Requested open of ${target}. Read native_tree to see the loaded content.`, data: { path: target } };
+      return {
+        message: `Could not open ${target} in the front app via scripting. The app may not support it, or lacks permission to that path.`,
+        data: { opened: false },
+      };
     },
   },
   {
