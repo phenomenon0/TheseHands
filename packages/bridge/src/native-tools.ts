@@ -397,13 +397,20 @@ export const NATIVE_TOOLS: NativeTool[] = [
       // Pages, …) and lands the exact content on disk.
       const front = await frontmostAppName();
       if (front) {
-        await execFileAsync("/usr/bin/osascript", [
-          "-e",
-          `tell application ${JSON.stringify(front)} to save document 1 in POSIX file ${JSON.stringify(target)}`,
-        ]).catch(() => {});
-        if (await waitForFile(target, 2500)) {
+        // Timeout-guard: a sandboxed app denied the path pops a blocking error
+        // dialog and the AppleEvent hangs ~2 min. Cap at 4s, then dismiss the
+        // dialog so the loop never stalls.
+        await execFileAsync(
+          "/usr/bin/osascript",
+          ["-e", `tell application ${JSON.stringify(front)} to save document 1 in POSIX file ${JSON.stringify(target)}`],
+          { timeout: 4000 },
+        ).catch(() => {});
+        if (await waitForFile(target, 1500)) {
           return { message: `Saved to ${target} via ${front} (confirmed on disk).`, data: { saved: true, path: target, via: "app-save" } };
         }
+        // Dismiss a "couldn't save / no permission" error sheet if one is up.
+        await sysReturn().catch(() => {});
+        await sleep(200);
       }
       // Fallback: drive the Save panel by System Events keystrokes.
       const dir = path.dirname(target);
