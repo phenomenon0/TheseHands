@@ -21,7 +21,7 @@ GTK4 file manager. Tested Fedora 43 / GNOME 48 / Wayland.
   the Action path. ❌
 - **View Options button**: same, `nActions=0`. ❌
 - **Current Folder Menu** and other popover triggers: same. ❌
-- **Sidebar list items** ("Recent Files", "/home/omen/Documents", …):
+- **Sidebar list items** ("Recent Files", "/home/user/Documents", …):
   `nActions=0` AND `grabFocus()` raises `atspi_error`. Can't activate via
   AT-SPI at all. Use keyboard (focus sidebar, arrow, Enter) or synthetic
   input. ❌
